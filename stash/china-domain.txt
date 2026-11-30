@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/china.list 生成，请勿手改。
-# behavior: domain   条数: 3856
+# behavior: domain   条数: 3857
 netease.ugcvideoss.ourdvs.com
 +.163yun.com
 +.api.iplay.163.com
@@ -1539,6 +1539,7 @@ www.yxssp.com
 +.dzwww.com
 +.easesale.com
 +.easiu.com
++.easou.com
 +.eastday.com
 +.eastmoney.com
 +.eastmoneyfutures.com
