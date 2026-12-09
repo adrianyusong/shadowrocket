@@ -18,6 +18,7 @@ domain / ipcidr 规则集引用 mrs/ 下的 MRS（tools/build-mrs.py 从 stash/ 
   * 只含 USER-AGENT 的 classical 集不引用（内核一条都不认，见 classical_payload）。
 
 协议分组在这里是可行的（Stash 上不行）——见 PROTOCOLS 处的注释。
+按服务本身测速的分组（Netflix / Disney+ / Spotify）也只有这份有——见 SERVICE_CHECKS。
 """
 import importlib.util
 import io
@@ -85,6 +86,53 @@ PROTOCOLS = [
     ('🔐 VLESS 节点',  'Vless'),
     ('⚡ HY2 节点',    'Hysteria2'),
 ]
+
+# 按服务本身测速的分组（Clash 独有）。
+# 地区直连组只测 www.gstatic.com，分不出「连得上 gstatic、却连不上这个服务」的节点。
+# 良心云 2026-12-08 逐节点实测（桌面端 node-test 的 2026-12-08-services-rest.json、
+# -us-uk-services.json、-spotify-us-r2.json：45 个节点用浏览器大小的握手连 20 个常用站点）：
+#   - Netflix / Disney+：日本、台湾的节点连得上；香港、新加坡、美国、英国全部连不上——
+#     其中连得上 gstatic 的照样会被只测 gstatic 的组选中；
+#   - Spotify：日本全部、美国01-05|流媒体（hysteria2）连得上；美国洛杉矶01-02（vless）的
+#     网页、API、登录被切断或超时，只有图片与音频 CDN 通；
+#   - 🇺🇲 美国直连 的 7 个节点里，美国01-04 与洛杉矶01-02 连 gstatic 会被切断（连 Cloudflare
+#     正常），只测 gstatic 时这组实际只剩美国05 一个可选。
+# 下面每组与对应的地区直连组收同一批节点（filter 相同），只把测速地址换成服务自己的，
+# 连不上该服务的节点在 url-test 里被跳过。桌面端 Clash Verge 自 12-08 起用同样的测速设置，
+# 当晚在临时内核（mihomo 1.19.34，与 Clash for Apple 的 Clash Core 同一个上游版本，开统一
+# 延迟）上逐轮验证过：日本节点 Netflix 组四轮 11、11、10、9／11 通过，Disney+ 组四轮都是
+# 10／11，Spotify 组两轮 11／11、10／11；Netflix / Disney+ 的设置套到香港、新加坡、美国、
+# 英国节点上每轮全部判定断线；Spotify 的设置下美国只有美国01-05 通过（5／12），新加坡 0／10。
+#   - Netflix：HEAD 回 405（GET 才回 302），期望状态收 405；200 / 301 / 302 预留给 Netflix
+#     哪天开始正常回应 HEAD。这只验得出「连得上」，验不出片库。
+#   - Disney+、Spotify（apresolve.spotify.com 是客户端查连接点用的地址）：HEAD 回 200，只认 200。
+# 测速地址一律 https：开了统一延迟后内核连发两次 HEAD，http 地址被机场劫持时第二次会超时，
+# 好节点被误判。全部节点都判定失败时 url-test 退回组里第一个节点，不会变成直连。
+# 每组排在 select 组里它的地区直连组前面：地区直连组是默认出口时，它就成了默认出口；
+# 地区直连组原样留着，可以手选。check-config.py 的 check_clash_service_groups 逐项核对。
+# 结论只对良心云成立，换机场后用 node-test 的 svcprobe.py / spotify_probe.py 复测。
+SERVICE_CHECKS = [
+    # (组名, 节点与这个地区直连组相同, 测速地址, expected-status, 放进这些 select 组)
+    ('🇯🇵 日本直连 (Netflix)', '🇯🇵 日本直连', 'https://www.netflix.com/', '200/301/302/405',
+     ('🎥 NETFLIX',)),
+    ('🇯🇵 日本直连 (Disney+)', '🇯🇵 日本直连', 'https://www.disneyplus.com/', '200',
+     ('🎬 DISNEY+',)),
+    ('🇯🇵 日本直连 (Spotify)', '🇯🇵 日本直连', 'https://apresolve.spotify.com/', '200',
+     ('🎧 SPOTIFY',)),
+    ('🇺🇲 美国直连 (Spotify)', '🇺🇲 美国直连', 'https://apresolve.spotify.com/', '200',
+     ('🎧 SPOTIFY',)),
+]
+
+# 订阅测速的时限（毫秒，内核默认 5000）。上面 Netflix / Disney+ 两组经日本节点握手到网站，
+# 中位数 0.8 / 1.8 秒，但十次约有一次超过 4.5 秒、最慢近 6 秒（12-08 实测；同一批节点连
+# gstatic 最慢 2.2 秒）。内核要在时限内做完「建连接 + 两次 HEAD」：5 秒时每轮 11 个节点
+# 只有 5–10 个通过，节点被反复判死、组内来回切换；10 秒内两边 44 次全部完成（最慢 9.2 秒）。
+# 只能写在订阅的 health-check 上：组用 include-all 从订阅取节点时，mihomo 1.19.34 只把组的
+# url / expected-status / filter 注册进订阅的测速（adapter/outboundgroup/parser.go 的
+# addTestUrlToProviders），组上的 timeout、lazy 不生效，interval 也只在订阅没设测速间隔
+# 时才用——各组共用订阅这一套。
+# 代价：完全不回应的节点要 10 秒才判死；排序不受影响，统一延迟下看的是第二次 HEAD 的延迟。
+HC_TIMEOUT = 10000
 
 # ---- Clash 独有的规则 ----
 # QUIC 屏蔽。Shadowrocket 用 [General] 的 block-quic = all-proxy 只挡走代理的 UDP/443；
@@ -370,7 +418,7 @@ def main():
     # ---- proxy-providers ----
     provider_exclude = q('(?i)(' + bs.PSEUDO_WORDS + ')')
     A('proxy-providers:')
-    A('  # 机场订阅共用的三项（取消 airport-b 的注释时同样带上）：')
+    A('  # 机场订阅共用的几项（取消 airport-b 的注释时同样带上）：')
     A('  #   proxy: DIRECT         订阅更新不经节点。不写时请求按规则走，落到 🐟 漏网之鱼 → 🚀，')
     A('  #                         等于用这家机场的节点去更新这家机场的订阅：节点全挂（换 IP、')
     A('  #                         到期续费后）就再也更新不了。clash.md 也提醒别依赖集合自身。')
@@ -379,6 +427,12 @@ def main():
     A('  #                         同一批排除词作第二道保险（新加的订阅忘了写这一项时靠它）。')
     A('  #   override.ip-version   连节点优先 IPv4。顶层 ipv6 为 true 之后，节点域名有 AAAA 时')
     A('  #                         内核会两个地址族一起试；多数机场的 IPv6 入口不完整，照旧走 IPv4。')
+    A('  #   health-check          测速时限放宽到 %d 毫秒（默认 5000）：按服务测速的组' % HC_TIMEOUT)
+    A('  #                         （Netflix / Disney+）经节点握手到网站，十次约有一次超过 4.5 秒，')
+    A('  #                         5 秒时节点被反复判死。组用 include-all 时组上的 timeout 不生效，')
+    A('  #                         只能写在这里，各组共用（tools/build-clash.py 的 HC_TIMEOUT）。')
+    A('  #                         lazy 默认就是 true：一段时间没有连接用到这份订阅的节点，就跳过')
+    A('  #                         这一轮测速，省电省流量。')
     A('  airport:')
     A('    type: http')
     A('    # ↓↓↓ 换成你的订阅地址（必须是 Clash / mihomo 格式）↓↓↓')
@@ -393,6 +447,8 @@ def main():
     A('      enable: true')
     A('      url: %s' % TEST_URL)
     A('      interval: 300')
+    A('      timeout: %d' % HC_TIMEOUT)
+    A('      lazy: true')
     A('  # 第二家机场。分组都是 include-all，加进来就会按节点名自动归组；')
     A('  # 没有单独分组的地区（韩国等）与协议（AnyTLS 等）经 ♻️ / 🔯 / 🔮 / 🔧 使用。')
     A('  # airport-b:')
@@ -411,6 +467,8 @@ def main():
     A('  #     enable: true')
     A('  #     url: %s' % TEST_URL)
     A('  #     interval: 300')
+    A('  #     timeout: %d' % HC_TIMEOUT)
+    A('  #     lazy: true')
     A('  # 自建 CF 节点（edgetunnel 一类）作另一个来源时取消下面的注释。')
     A('  # 节点名须含独立的 CF 或 Cloudflare 才会进 ☁️ CF优选。')
     A('  # 该订阅地址含 UUID，等同密码：只写进 *.local.yaml，别提交。')
@@ -450,9 +508,19 @@ def main():
              | {n for n, _ in unsent + filtered} | set(protos) | set(bs.sr_select_groups()))
     extras = {'🚀 节点选择': protos, '🤖 AI 服务': protos}
     first = {}              # 策略组 -> 默认候选，QUIC 镜像靠它判断「默认走不走代理」
+    # 按服务测速的组插在同一个 select 组里它的地区直连组前面（见 SERVICE_CHECKS）。
+    service_for = {}
+    for sname, base, _url, _status, sels in SERVICE_CHECKS:
+        for sel in sels:
+            service_for.setdefault(sel, []).append((sname, base))
 
     def select_group(name):
         cands = bs.derived_candidates(name, known, extras.get(name))
+        for sname, base in service_for.get(name, []):
+            if base not in cands:
+                raise SystemExit('SERVICE_CHECKS：%s 的候选里没有 %s，%s 无处可放'
+                                 % (name, base, sname))
+            cands.insert(cands.index(base), sname)
         first[name] = cands[0]
         grp(name, 'select', cands)
 
@@ -464,7 +532,9 @@ def main():
     A('  # 自动测速类与手动选择。filter 排除信息类伪节点与自建 CF 节点。')
     A('  # exclude-type 排掉订阅里用 type: direct / dns / reject / rematch 声明的内置出站——')
     A('  # 它们不是节点；直连伪节点延迟最低，混进 url-test 组会被选中，整组流量悄悄直连。')
-    A('  # 下面每个 include-all 的组都带这一项。测速参数与 Shadowrocket / Stash 是同一组数值。')
+    A('  # 下面每个 include-all 的组都带这一项。测速参数与 Shadowrocket / Stash 是同一组数值，')
+    A('  # 但组从订阅取节点时 interval 只是名义值：mihomo 按订阅 health-check 的间隔与时限一起测')
+    A('  # 所有组，组上的 tolerance 照样生效（见 proxy-providers 的说明）。')
     grp('♻️ 自动选择', 'url-test', include_all='true', filter=q(bs.AUTO_FILTER),
         exclude_type=builtin, url=TEST_URL, interval=auto_iv, tolerance=auto_tol)
     grp('🔯 故障转移', 'fallback', include_all='true', filter=q(bs.AUTO_FILTER),
@@ -486,6 +556,15 @@ def main():
         grp(name, 'url-test', include_all='true', filter=q(bs.guard(rex)),
             exclude_type=builtin, url=TEST_URL, interval=region_iv, tolerance=region_tol)
 
+    A('  # 按服务本身测速（Clash 独有，见 tools/build-clash.py 的 SERVICE_CHECKS）：节点与括号前')
+    A('  # 的地区直连组相同，测速改测服务自己的地址，连不上该服务的节点被跳过。')
+    A('  # Netflix 对 HEAD 回 405，所以期望状态收 405。测速时限在 proxy-providers 的 health-check。')
+    direct_rx = dict(bs.DIRECTS)
+    for name, base, url, status, _sels in SERVICE_CHECKS:
+        grp(name, 'url-test', include_all='true', filter=q(bs.guard(direct_rx[base])),
+            exclude_type=builtin, url=url, expected_status=q(status),
+            interval=region_iv, tolerance=region_tol)
+
     A('  # 协议分组（Clash 独有）。mihomo 没有 include-type，只能反着排除其余全部类型。')
     A('  # 这些名字是 AdapterType.String() 的形式——group 层比较的是它，')
     A('  # 不是配置里的 type: 值，所以必须写 Shadowsocks 而不是 ss。')
@@ -499,6 +578,7 @@ def main():
 
     A('  # 以下 select 组的候选由 tools/build-clash.py 从 config/default.conf 照抄，')
     A('  # Shadowrocket 的 policy-select-name 在这里体现为「排第一」。')
+    A('  # 按服务测速的组插在它的地区直连组前面，地区直连组打头时它就是默认出口。')
     for name in bs.sr_select_groups():
         if name != bs.FIRST_GROUP:
             select_group(name)

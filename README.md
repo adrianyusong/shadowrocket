@@ -82,6 +82,8 @@ mihomo 不认的 165 条 `USER-AGENT`（Stash 认，所以共用的 `stash/*-cla
 | 国内域名兜底 | `GEOIP,CN` 之前加 `GEOSITE,CN` | 列表没覆盖到的国内域名不再落到兜底走代理。三份配置唯一一处有意的分流差异 |
 | 订阅 | `proxy: DIRECT`、`exclude-filter`、`override.ip-version: ipv4-prefer` | 订阅更新不经它自己的节点（节点全挂时也能更新）；伪节点在集合层就丢掉；连节点照旧优先 IPv4 |
 | 分组 | 每个 `include-all` 的组用 `exclude-type` 排除内置出站 | 订阅里 `type: direct` 一类条目会被当成节点收进来，进了 url-test 组就悄悄直连 |
+| 按服务测速 | Netflix / Disney+ / Spotify 默认用 `🇯🇵 日本直连 (Netflix)` 这类组：节点与地区直连组相同，`url` 换成服务自己的地址，`expected-status` 按服务的实际回应写（Netflix 对 HEAD 回 405） | 只测 gstatic 分不出「连得上 gstatic、连不上服务」的节点：12-08 实测香港、新加坡、英国节点连 gstatic 正常却连不上 Netflix / Disney+，美国洛杉矶两个节点连 Spotify 被切断或超时；`🇺🇲 美国直连` 的 7 个节点里 6 个连 gstatic 被切断，只测 gstatic 时只剩美国05。桌面端同一个 mihomo 版本上逐轮验证过，见 `build-clash.py` 的 `SERVICE_CHECKS`。Stash 的分组选项没有 `expected-status`（见 `check-config.py` 的 `STASH_GROUP_KEYS`），Shadowrocket 没有可核对的文档，两份都暂不跟进 |
+| 测速时限 | 订阅的 `health-check` 写 `timeout: 10000`、`lazy: true` | Netflix / Disney+ 经日本节点握手，十次约有一次超过 4.5 秒，5 秒时限下节点被反复判死、组内来回切换。组用 `include-all` 时组上的 `timeout` 不生效（mihomo 只把组的 url、期望状态、filter 注册进订阅的测速），只能写在订阅上 |
 | DNS | 只用国内 DoH，没有 AdGuard 与 `nameserver-policy` | fake-ip 加全量 `no-resolve` 之下只有直连域名才本地解析；另外两份仍并行查 AdGuard |
 | 日志 | `log-level: warning` | clash.md「配置最佳实践」。`/logs?level=info` 订阅按请求里的级别过滤，不受影响（mihomo 上游的行为） |
 
@@ -341,6 +343,7 @@ proxy-providers:
 | 地区直连 | `🇺🇲 美国直连` `🇯🇵 日本直连` `🇸🇬 狮城直连` `🇭🇰 香港直连` `🇹🇼 台湾直连` `🇬🇧 英国直连`（地区 × 无中转，三份配置都有） |
 | 自建 | `☁️ CF优选` |
 | 协议 | **仅 Clash**：`🔐 VLESS` `⚡ HY2`（只列订阅里有的协议——筛完为空的组在 mihomo 里只剩 COMPATIBLE，等同 DIRECT；VMESS / TROJAN / ANYTLS 因此移除，有节点后在 `build-clash.py` 加回） |
+| 按服务测速 | **仅 Clash**：`🇯🇵 日本直连 (Netflix)` `🇯🇵 日本直连 (Disney+)` `🇯🇵 日本直连 (Spotify)` `🇺🇲 美国直连 (Spotify)`（节点同括号前的地区直连组，测速改测服务自己的地址，连不上该服务的节点被跳过；见「Clash for Apple / Clash Verge」一节的表） |
 
 Stash 与 Clash 的策略组页按 `proxy-groups` 的顺序列出，生成器把 `🚀 节点选择` 排在
 第一个（以前排在 15 个节点组之后）；Shadowrocket 按 `[Proxy Group]` 的顺序，本来就是第一行。
@@ -397,6 +400,12 @@ Gemini、AI Studio、NotebookLM 等 Google 系 AI 也归 `📢 谷歌服务`（2
 Netflix / Disney+ 删掉美国、狮城、香港三项而不是加 `policy-select-name`：App 里存着的旧选择
 （以前默认 `🇺🇲 美国直连`）不在候选里了，自动退回第一项；手动选的 `🇹🇼 台湾直连` 则不会在每次
 更新配置时被覆盖。这批结论只对良心云成立，测法与复测脚本在桌面端 `ClashVerge-Tools\node-test`。
+
+**Clash for Apple 再进一步**：Netflix / Disney+ / Spotify 默认用按服务测速的组（`🇯🇵 日本直连 (Netflix)`
+等，见「Clash for Apple / Clash Verge」一节的表），同一批日本 / 美国节点里连不上该服务的会被自动跳过。
+Stash 与 Clash 没有 `policy-select-name`：App 记着以前的选择时，更新配置后旧选择只要还在候选里就
+照旧——`🚀 节点选择` 以前默认的 `✅ 狮城未送中`、`🤖 AI 服务` 以前默认的 `🇺🇲 美国直连`、
+`🎧 SPOTIFY` 以前默认的 `🚀 节点选择` 都还在，这三组要各手动点一次（Netflix / Disney+ 的旧默认已不在候选里，自动换到第一项）。
 
 **协议维度在 Shadowrocket 与 Stash 上做不到**，原因见上方更正。
 `tools/check-config.py` 会拒绝任何 Stash 未记载的 `proxy-groups` 选项，
@@ -746,6 +755,9 @@ YouTube 例外：它与 `📢 谷歌服务` 一起以 `✅ 日本未送中` 打�
 这组数值三份配置必须相同：生成器取自 `build-stash.py` 的 `AUTO_TEST` / `REGION_TEST`，
 `default.conf` 手写，`check_test_params` 核对。Clash 那份曾在生成器里另写了一组 `300 / 50`，
 而 `🤖 AI 服务` 默认就落在地区直连组上——容差小了出口更常跳，与本节的目的相反。
+Clash 有一处不同：组从订阅取节点（`include-all`）时，组上的 `interval` 不起作用，所有组按订阅
+`health-check` 的 300 秒一起测（mihomo 1.19.34 `adapter/outboundgroup/parser.go` 只把组的 url、
+期望状态与 filter 注册进订阅的测速），`tolerance` 照样生效。
 
 ### 规则顺序
 
