@@ -84,8 +84,10 @@ REGIONS = [
     ('🇯🇵 日本', r'(?i)(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z]))'),
     ('🇸🇬 狮城', r'(?i)(新加坡|狮城|獅城|Singapore|(?<![A-Za-z])(SG|SIN)(?![A-Za-z]))'),
     ('🇺🇲 美国', r'(?i)(美国|美國|美西|美东|美東|洛杉矶|圣何塞|西雅图|达拉斯|凤凰城|United ?States|(?<![A-Za-z])(US|USA|LAX|SJC)(?![A-Za-z]))'),
-    # 🇰🇷 韩国：落云有 3 个韩国节点，已加回。只装旧机场订阅时为空。
-    ('🇰🇷 韩国', r'(?i)(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z]))'),
+    # 🇰🇷 韩国：只有落云有韩国节点（3 个）。落云不再使用后 🇰🇷 韩国直连 是空组
+    # （空组等同直连），2026-12 删除。换上有韩国节点的机场后把下面这行与
+    # DIRECT_REGIONS 里的 '🇰🇷 韩国' 加回，default.conf 的组与 🚀 的候选同步加回：
+    #   ('🇰🇷 韩国', r'(?i)(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z]))'),
     ('🇬🇧 英国', r'(?i)(英国|英國|伦敦|倫敦|London|(?<![A-Za-z])(UK|GB|LHR)(?![A-Za-z]))'),
 ]
 
@@ -100,7 +102,7 @@ REGIONS = [
 # mihomo 用 dlclark/regexp2（.NET 兼容），Stash 用系统正则，两者都支持
 # (?= / (?! / (?<!，所以直接用单条带环视的 filter，与 Shadowrocket 一致。
 RELAY_EXCLUDE = r'(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發))'
-DIRECT_REGIONS = ['🇺🇲 美国', '🇯🇵 日本', '🇸🇬 狮城', '🇭🇰 香港', '🇹🇼 台湾', '🇬🇧 英国', '🇰🇷 韩国']
+DIRECT_REGIONS = ['🇺🇲 美国', '🇯🇵 日本', '🇸🇬 狮城', '🇭🇰 香港', '🇹🇼 台湾', '🇬🇧 英国']
 
 
 def direct_filter(region_rx):
@@ -270,7 +272,7 @@ TEST_URL = 'https://www.gstatic.com/generate_204'
 
 # 测速参数 (interval 秒, tolerance 毫秒)，只在这里定义，两个生成器共用；default.conf
 # 手写同一组数值，check-config.py 的 check_test_params 核对三份一致。
-# Clash 那份曾经各写各的，漂成了 300 / 50——🤖 AI 服务 默认落在 🇺🇲 美国直连 上，
+# Clash 那份曾经各写各的，漂成了 300 / 50——🤖 AI 服务 默认落在地区直连组上，
 # 容差一小出口就更常跳，正是 README「IP 稳定性」要避免的。
 AUTO_TEST = (300, 100)      # ♻️ 自动选择；🔯 故障转移 / 🔮 负载均衡 只用 interval
 REGION_TEST = (600, 200)    # 地区直连组、☁️ CF优选，以及 Clash 的协议分组

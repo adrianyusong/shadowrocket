@@ -82,6 +82,8 @@ mihomo 不认的 165 条 `USER-AGENT`（Stash 认，所以共用的 `stash/*-cla
 | 国内域名兜底 | `GEOIP,CN` 之前加 `GEOSITE,CN` | 列表没覆盖到的国内域名不再落到兜底走代理。三份配置唯一一处有意的分流差异 |
 | 订阅 | `proxy: DIRECT`、`exclude-filter`、`override.ip-version: ipv4-prefer` | 订阅更新不经它自己的节点（节点全挂时也能更新）；伪节点在集合层就丢掉；连节点照旧优先 IPv4 |
 | 分组 | 每个 `include-all` 的组用 `exclude-type` 排除内置出站 | 订阅里 `type: direct` 一类条目会被当成节点收进来，进了 url-test 组就悄悄直连 |
+| 按服务测速 | Netflix / Disney+ / Spotify 默认用 `🇯🇵 日本直连 (Netflix)` 这类组：节点与地区直连组相同，`url` 换成服务自己的地址，`expected-status` 按服务的实际回应写（Netflix 对 HEAD 回 405） | 只测 gstatic 分不出「连得上 gstatic、连不上服务」的节点：12-08 实测香港、新加坡、英国节点连 gstatic 正常却连不上 Netflix / Disney+，美国洛杉矶两个节点连 Spotify 被切断或超时；`🇺🇲 美国直连` 的 7 个节点里 6 个连 gstatic 被切断，只测 gstatic 时只剩美国05。桌面端同一个 mihomo 版本上逐轮验证过，见 `build-clash.py` 的 `SERVICE_CHECKS`。Stash 的分组选项没有 `expected-status`（见 `check-config.py` 的 `STASH_GROUP_KEYS`），Shadowrocket 没有可核对的文档，两份都暂不跟进 |
+| 测速时限 | 订阅的 `health-check` 写 `timeout: 10000`、`lazy: true` | Netflix / Disney+ 经日本节点握手，十次约有一次超过 4.5 秒，5 秒时限下节点被反复判死、组内来回切换。组用 `include-all` 时组上的 `timeout` 不生效（mihomo 只把组的 url、期望状态、filter 注册进订阅的测速），只能写在订阅上 |
 | DNS | 只用国内 DoH，没有 AdGuard 与 `nameserver-policy` | fake-ip 加全量 `no-resolve` 之下只有直连域名才本地解析；另外两份仍并行查 AdGuard |
 | 日志 | `log-level: warning` | clash.md「配置最佳实践」。`/logs?level=info` 订阅按请求里的级别过滤，不受影响（mihomo 上游的行为） |
 
@@ -318,14 +320,18 @@ proxy-providers:
 这些词的同协议公告节点会直接进协议组。Clash 另在 `proxy-providers` 层用 `exclude-filter`
 先丢一遍，组内的排除词是第二道保险。
 
-**两家机场。** 配置按两份订阅同时装载来设计：旧机场（名字带 `CTCU` / `流媒体` /
+**两家机场。** 配置原按两份订阅同时装载来设计：旧机场（名字带 `CTCU` / `流媒体` /
 `0.1x` 这类标签）和落云（`[地区]₁`、`原生`、`家宽` 这类标签）。各组的来源：
-- `🇰🇷 韩国直连`、`🔒 ANYTLS` 只有落云的节点。只装一家时对应的组是空的——空的
-  url-test 组等同 DIRECT，别在 `🚀` 里选它。
 - 落云没有 ws 中转，名字里也没有 `CTCU`，它的地区节点全部算「直连」。
 - 旧机场的 `CTCU` 中转节点不进任何地区组，只能经 `♻️` / `🔯` / `🔮` 自动组或
   `🔧 手动选择` 用到。
 - 泰国、德国、澳洲、加拿大等二十来个其他地区没有单独分组，在 `🔧 手动选择` 里点。
+
+落云已不再使用。只有它才有节点的 `🇰🇷 韩国直连`、`🔒 ANYTLS` 在只装旧机场时是空组——
+空的 url-test 组在 Shadowrocket 里只剩 DIRECT、在 mihomo 里只剩 COMPATIBLE，选中就
+悄悄直连——所以 2026-12 删掉了。落云的伪节点排除词与上面的判据都留着，再订回来时照样
+生效；韩国与 AnyTLS 节点那时先经 `♻️` / `🔧` 使用，要单独分组就按 `tools/build-stash.py`、
+`tools/build-clash.py` 里的注释加回。
 
 2026-11 精简：去掉了 7 个纯地区组（`🇭🇰 香港` 等）与 4 个线路属性组（`🏠 住宅IP`
 `🛣️ 专线` `🎞️ 流媒体节点` `💴 低倍率`），地区只保留无中转版本。节点分组现在是：
@@ -333,10 +339,11 @@ proxy-providers:
 | 类别 | 分组 |
 |---|---|
 | 自动 / 手动 | `♻️ 自动选择` `🔯 故障转移` `🔮 负载均衡` `🔧 手动选择` |
-| 未送中 | `✅ 狮城未送中` `✅ 日本未送中` `✅ 香港未送中`（只收实测没被 Google 判成中国的节点，编号写死，见下方「未送中分组」；`🚀 节点选择` 默认 `✅ 狮城未送中`） |
-| 地区直连 | `🇺🇲 美国直连` `🇯🇵 日本直连` `🇸🇬 狮城直连` `🇭🇰 香港直连` `🇹🇼 台湾直连` `🇬🇧 英国直连` `🇰🇷 韩国直连`（地区 × 无中转，三份配置都有） |
+| 未送中 | `✅ 日本未送中` `✅ 狮城未送中` `✅ 香港未送中`（只收实测没被 Google 判成中国的节点，编号写死，见下方「未送中分组」；`🚀 节点选择` 默认 `✅ 日本未送中`，见「2026-12 按实测调整默认出口」） |
+| 地区直连 | `🇺🇲 美国直连` `🇯🇵 日本直连` `🇸🇬 狮城直连` `🇭🇰 香港直连` `🇹🇼 台湾直连` `🇬🇧 英国直连`（地区 × 无中转，三份配置都有） |
 | 自建 | `☁️ CF优选` |
-| 协议 | **仅 Clash**：`🔐 VLESS` `⚡ HY2` `🔒 ANYTLS`（落云以 AnyTLS 为主；只列订阅里有的协议——筛完为空的组在 mihomo 里只剩 COMPATIBLE，等同 DIRECT；VMESS / TROJAN 因此移除，有节点后在 `build-clash.py` 加回） |
+| 协议 | **仅 Clash**：`🔐 VLESS` `⚡ HY2`（只列订阅里有的协议——筛完为空的组在 mihomo 里只剩 COMPATIBLE，等同 DIRECT；VMESS / TROJAN / ANYTLS 因此移除，有节点后在 `build-clash.py` 加回） |
+| 按服务测速 | **仅 Clash**：`🇯🇵 日本直连 (Netflix)` `🇯🇵 日本直连 (Disney+)` `🇯🇵 日本直连 (Spotify)` `🇺🇲 美国直连 (Spotify)`（节点同括号前的地区直连组，测速改测服务自己的地址，连不上该服务的节点被跳过；见「Clash for Apple / Clash Verge」一节的表） |
 
 Stash 与 Clash 的策略组页按 `proxy-groups` 的顺序列出，生成器把 `🚀 节点选择` 排在
 第一个（以前排在 15 个节点组之后）；Shadowrocket 按 `[Proxy Group]` 的顺序，本来就是第一行。
@@ -352,18 +359,20 @@ YouTube Music / Premium 显示所在地区不支持，Gemini 拒绝服务。看�
 | `✅ 香港未送中` | 香港专线 01-04、香港高速 01-05 | 7 个全部正常 |
 
 美国、英国、台湾、韩国没有实测干净的节点，不建组：`🇺🇲 美国直连` 的 7 个节点那轮只活
-美国05，而它送中——这也是 `🚀 节点选择` 默认从 `🇺🇲 美国直连` 改成 `✅ 狮城未送中` 的原因。
+美国05，而它送中——这也是 `🚀 节点选择` 默认从 `🇺🇲 美国直连` 改成 `✅ 狮城未送中` 的原因
+（2026-12 又改成 `✅ 日本未送中`，见下方「2026-12 按实测调整默认出口」）。
 机场新增的同名节点没测过，不会自动进组；下架的编号留在正则里，比对不到就是了。
 编号后用 `(?!\d)` 截断，不依赖「|」之后的标签（机场改过：住宅IP → 流媒体）。
 
-`📢 谷歌服务` 与 `📹 YOUTUBE` 默认 `✅ 日本未送中`，**不跟 `🚀` 走新加坡**：机场在服务端把
-accounts.google.com、gemini.google.com、aistudio 等一批 Google 登录与 AI 域名另外分流，
+`📢 谷歌服务` 与 `📹 YOUTUBE` 默认 `✅ 日本未送中` 并用 `policy-select-name` 钉住，**不跟 `🚀` 走**：
+机场在服务端把 accounts.google.com、gemini.google.com、aistudio 等一批 Google 登录与 AI 域名另外分流，
 新加坡专线的那个分流出口会掐断 TLS 握手（11-03 实测专线 01、02 都是），Google 账号登录不了。
 日本、香港的分流出口时好时坏、国家在日本 / 台湾 / 美国之间轮换，但没有整个掐断。
-两组用同一个出口，同一个 Google 账号不会同时从两个 IP 出现。
+两组用同一个出口，同一个 Google 账号不会同时从两个 IP 出现。2026-12 起 `🚀` 默认也是
+`✅ 日本未送中`，三者同一出口；把 `🚀` 切去新加坡时这两组不受牵连。
 
 Gemini、AI Studio、NotebookLM 等 Google 系 AI 也归 `📢 谷歌服务`（2026-11 从 `🤖 AI 服务` 挪来），
-与 Google 登录同一出口：AI 组默认的 `🇺🇲 美国直连` 只剩送中的美国05，Gemini 直接拒绝服务。
+与 Google 登录同一出口：`🇺🇲 美国直连` 只剩送中的美国05（AI 组当时默认它），Gemini 直接拒绝服务。
 同时剔除了 `ai.list` 里上游带来的 `DOMAIN-SUFFIX,googleapis.com`——它排在 youtube / google
 之前，把 YouTube App 的 `youtubei.googleapis.com`、登录用的 `oauth2.googleapis.com` 与 FCM
 都拖进了 AI 组。做法见 `tools/exclude.txt` 末节与 `tools/sources.txt` 的 Gemini 一行。
@@ -371,6 +380,32 @@ Gemini、AI Studio、NotebookLM 等 Google 系 AI 也归 `📢 谷歌服务`（2
 送中状态会变，要定期复测（测试脚本在桌面端 Clash Verge 那边，不在本仓库）。改名单要同时改
 `tools/build-stash.py` 的 `UNSENT_REGIONS` 与 `default.conf` 手写的正则，`check_unsent_groups`
 要求两边逐字相同；`check-direct.py` 用真实订阅核对它们没混进中转、没有筛成空组。
+
+**2026-12 按实测调整默认出口。** 桌面端 node-test 的 `2026-12-08-services-rest.json` /
+`-us-uk-services.json`（良心云 45 个节点，逐个用浏览器大小的 TLS 握手连 20 个常用站点）、
+`2026-12-08-spotify*.json` 与 `2026-11-26-ai-region.json` 显示，新加坡已经不适合当总出口：
+
+| 服务 | 日本（专线01-04、高速01-05） | 新加坡（专线01/02、高速01-08） | 其他 |
+|---|---|---|---|
+| ChatGPT / OpenAI API / Claude / Anthropic API | 全通，API 回 401（地区放行） | 全部超时或被切断 | 香港回 403；美国直连组只测得通美国05 |
+| Netflix / Disney+ | 全通 | 全部连不上 | 台湾高速01/02 通；美国、英国、香港全部连不上 |
+| Spotify | 全通 | 全部失败 | 香港、台湾通；美国只有美国01-05 通 |
+| YouTube / Google（未送中） | 11-07 实测干净 | 专线干净、高速送中 | — |
+
+于是：`🚀 节点选择` 默认 `✅ 日本未送中`；`🤖 AI 服务` 默认 `🇯🇵 日本直连`，去掉 `🇸🇬 狮城直连`、
+加 `🇹🇼 台湾直连`；Netflix / Disney+ 只留 `🇯🇵 日本直连` `🇹🇼 台湾直连` 与 `🚀`；Prime Video 改以
+`🇯🇵 日本直连` 打头；Spotify 改以 `🇯🇵 日本直连` 打头、`🇺🇲 美国直连` 作备选，不再跟随 `🚀`
+（12-08 桌面端 Spotify 就是因为 `🚀` 被切到新加坡而断的）。HBO 没有实测数据，没动。
+
+Netflix / Disney+ 删掉美国、狮城、香港三项而不是加 `policy-select-name`：App 里存着的旧选择
+（以前默认 `🇺🇲 美国直连`）不在候选里了，自动退回第一项；手动选的 `🇹🇼 台湾直连` 则不会在每次
+更新配置时被覆盖。这批结论只对良心云成立，测法与复测脚本在桌面端 `ClashVerge-Tools\node-test`。
+
+**Clash for Apple 再进一步**：Netflix / Disney+ / Spotify 默认用按服务测速的组（`🇯🇵 日本直连 (Netflix)`
+等，见「Clash for Apple / Clash Verge」一节的表），同一批日本 / 美国节点里连不上该服务的会被自动跳过。
+Stash 与 Clash 没有 `policy-select-name`：App 记着以前的选择时，更新配置后旧选择只要还在候选里就
+照旧——`🚀 节点选择` 以前默认的 `✅ 狮城未送中`、`🤖 AI 服务` 以前默认的 `🇺🇲 美国直连`、
+`🎧 SPOTIFY` 以前默认的 `🚀 节点选择` 都还在，这三组要各手动点一次（Netflix / Disney+ 的旧默认已不在候选里，自动换到第一项）。
 
 **协议维度在 Shadowrocket 与 Stash 上做不到**，原因见上方更正。
 `tools/check-config.py` 会拒绝任何 Stash 未记载的 `proxy-groups` 选项，
@@ -607,15 +642,15 @@ warning / error。
 
 地区正则里的英文缩写一律用 `(?<![A-Za-z])XX(?![A-Za-z])` 包裹。裸写 `US` 在
 `(?i)` 下会匹配 R**us**sia、A**us**tralia、Br**us**sels、Pl**us**，把俄罗斯和
-澳洲节点混进美国组 —— 而 `🤖 AI 服务` 以美国组为首选，落地混淆会直接触发风控。
+澳洲节点混进美国组 —— 而 `🤖 AI 服务` 以地区直连组为首选、美国组是备选，落地混淆会直接触发风控。
 同理不使用裸单字 `台` / `日` / `美`（会命中 烟台、台州、重置日、美食）。
 
 某个地区直连分组为空，说明节点名不含该地区关键词，扩充对应正则即可。
 
 直连线路分组是「地区 × 无中转」：只收节点自身直接落地的线路，排除前置 Cloudflare
 的中转节点。中转节点出口是共享边缘 IP，支付风控与 AI 服务对它命中率高，长连接也
-容易中断。`🤖 AI 服务` 以 `🇺🇲 美国直连` 为首选；`🚀 节点选择` 2026-11 起改为
-`✅ 狮城未送中`（见上方「未送中分组」）。这里的「直连」与 `DIRECT` 策略无关。
+容易中断。`🤖 AI 服务` 以 `🇯🇵 日本直连` 为首选；`🚀 节点选择` 默认 `✅ 日本未送中`
+（2026-12 起，见上方「2026-12 按实测调整默认出口」）。这里的「直连」与 `DIRECT` 策略无关。
 
 **判据：节点名里单独出现的 `CTCU` 标签 = 中转。** 用机场订阅文件的真实传输方式核对过
 （`network: ws` 即 Cloudflare 中转）：
@@ -640,7 +675,7 @@ warning / error。
 **这个判据只对当前机场的命名成立。** 换机场或机场改名后要重新核对：
 
 ```bash
-python tools/check-direct.py 旧机场订阅.yaml 落云订阅.yaml
+python tools/check-direct.py 旧机场订阅.yaml
 ```
 
 它只读订阅文件里每个节点的 `name` / `type` / `network` 三个字段，以 `network`
@@ -654,8 +689,7 @@ python tools/check-direct.py 旧机场订阅.yaml 落云订阅.yaml
 `CTCU` 写成正向条件、三份配置的直连组必须一致。CI 拿不到私有订阅，所以真实数据
 的核对只能靠上面那个本地工具。
 
-可以一次传多份订阅，按合并后的节点核对——两家都装时就该这样查。只传旧机场一份时，
-`🇰🇷 韩国直连` 为空会报 FAIL（直连组为空一律 FAIL），这是预期的。
+可以一次传多份订阅，按合并后的节点核对——设备上装了几家就传几家。
 
 ### DNS 泄漏与 DNS 服务器
 
@@ -704,15 +738,15 @@ App 自己硬编码的明文 DNS：发往 `114.114.114.114:53`、`223.5.5.5:53`�
 
 `🤖 AI 服务` 的候选中**刻意不放** `🚀 节点选择` —— 它可间接指向 `🔮 负载均衡`，
 导致每个请求换一次出口，会被 OpenAI 判定异常。AI 组以直连线路组打头，默认
-`🇺🇲 美国直连`；不放 `🇭🇰 香港直连`，因为 OpenAI / Claude 都不对香港开放
-（Gemini 已改走 `📢 谷歌服务`）。
+`🇯🇵 日本直连`；不放 `🇭🇰 香港直连`，因为 OpenAI / Claude 都不对香港开放
+（Gemini 已改走 `📢 谷歌服务`）；2026-12 起也不放 `🇸🇬 狮城直连`，见上方「2026-12 按实测调整默认出口」。
 
-Netflix / Disney+ / HBO / Prime Video / 巴哈姆特 / AbemaTV 把地区直连组
+Netflix / Disney+ / HBO / Prime Video / Spotify / 巴哈姆特 / AbemaTV 把地区直连组
 排在 `🚀` 之前，默认不落到它，`🚀` 只作备选（之前文档说「流媒体组不放 🚀」，
-与实际不符）。Spotify / TikTok / Twitch / 国外媒体 / PikPak 则以 `🚀` 打头、默认
+与实际不符）。TikTok / Twitch / 国外媒体 / PikPak 则以 `🚀` 打头、默认
 跟随它——把 `🚀` 切到 `🔮 负载均衡` 时，它们也会跟着每请求换出口。
-Netflix / Disney+ / HBO / Prime Video 以 `🇺🇲 美国直连` 打头，
-旧机场的 7 个美国直连节点全带流媒体标签、落云的 4 个美国节点全是原生 IP。
+Netflix / Disney+ / Prime Video / Spotify 以 `🇯🇵 日本直连` 打头，HBO 仍以 `🇺🇲 美国直连` 打头（没有实测数据）。
+以前四组都以美国打头，依据是节点名里的流媒体标签，2026-12 实测并不成立。
 YouTube 例外：它与 `📢 谷歌服务` 一起以 `✅ 日本未送中` 打头并用 `policy-select-name`
 强制——它是 Google 的服务，送中就没有 Premium / Music，与片库地区无关。
 
@@ -720,7 +754,10 @@ YouTube 例外：它与 `📢 谷歌服务` 一起以 `✅ 日本未送中` 打�
 要彻底稳定，选 `🔧 手动选择` 再点具体节点。
 这组数值三份配置必须相同：生成器取自 `build-stash.py` 的 `AUTO_TEST` / `REGION_TEST`，
 `default.conf` 手写，`check_test_params` 核对。Clash 那份曾在生成器里另写了一组 `300 / 50`，
-而 `🤖 AI 服务` 默认就落在 `🇺🇲 美国直连` 上——容差小了出口更常跳，与本节的目的相反。
+而 `🤖 AI 服务` 默认就落在地区直连组上——容差小了出口更常跳，与本节的目的相反。
+Clash 有一处不同：组从订阅取节点（`include-all`）时，组上的 `interval` 不起作用，所有组按订阅
+`health-check` 的 300 秒一起测（mihomo 1.19.34 `adapter/outboundgroup/parser.go` 只把组的 url、
+期望状态与 filter 注册进订阅的测速），`tolerance` 照样生效。
 
 ### 规则顺序
 
