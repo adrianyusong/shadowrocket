@@ -163,7 +163,6 @@ proxy-groups: #!replace
       - "🇭🇰 香港直连"
       - "🇹🇼 台湾直连"
       - "🇬🇧 英国直连"
-      - "🇰🇷 韩国直连"
       - "☁️ CF优选"
       - "DIRECT"
   # 自动测速类。filter 排除机场的信息类伪节点与自建 CF 节点。
@@ -264,14 +263,6 @@ proxy-groups: #!replace
     type: url-test
     include-all: true
     filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(英国|英國|伦敦|倫敦|London|(?<![A-Za-z])(UK|GB|LHR)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
-    url: "https://www.gstatic.com/generate_204"
-    interval: 600
-    tolerance: 200
-    lazy: true
-  - name: "🇰🇷 韩国直连"
-    type: url-test
-    include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     url: "https://www.gstatic.com/generate_204"
     interval: 600
     tolerance: 200

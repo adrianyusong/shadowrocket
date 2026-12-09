@@ -212,8 +212,8 @@ proxy-providers:
       enable: true
       url: https://www.gstatic.com/generate_204
       interval: 300
-  # 第二家机场（例如落云）。分组都是 include-all，加进来就会按节点名自动归组；
-  # 🇰🇷 韩国直连 / 🔒 ANYTLS 等只有它有节点，只装一家时这些组是空的（空组等同直连）。
+  # 第二家机场。分组都是 include-all，加进来就会按节点名自动归组；
+  # 没有单独分组的地区（韩国等）与协议（AnyTLS 等）经 ♻️ / 🔯 / 🔮 / 🔧 使用。
   # airport-b:
   #   type: http
   #   url: "https://第二家机场的订阅地址?flag=clash"
@@ -259,11 +259,9 @@ proxy-groups:
       - "🇭🇰 香港直连"
       - "🇹🇼 台湾直连"
       - "🇬🇧 英国直连"
-      - "🇰🇷 韩国直连"
       - "☁️ CF优选"
       - "🔐 VLESS 节点"
       - "⚡ HY2 节点"
-      - "🔒 ANYTLS 节点"
       - "DIRECT"
   # 自动测速类与手动选择。filter 排除信息类伪节点与自建 CF 节点。
   # exclude-type 排掉订阅里用 type: direct / dns / reject / rematch 声明的内置出站——
@@ -373,14 +371,6 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
-  - name: "🇰🇷 韩国直连"
-    type: url-test
-    include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
-    exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
-    url: https://www.gstatic.com/generate_204
-    interval: 600
-    tolerance: 200
   - name: "☁️ CF优选"
     type: url-test
     include-all: true
@@ -409,14 +399,6 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
-  - name: "🔒 ANYTLS 节点"
-    type: url-test
-    include-all: true
-    exclude-type: "Shadowsocks|ShadowsocksR|Snell|Socks5|Http|Vmess|Vless|Trojan|Hysteria|Hysteria2|WireGuard|Tuic|Ssh|Mieru|Sudoku|Masque|TrustTunnel|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay|Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
-    exclude-filter: "(?i)((?<![A-Za-z])CF(?![A-Za-z])|Cloudflare|剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website|官方|直连|直連|D(IR)?ECT)"
-    url: https://www.gstatic.com/generate_204
-    interval: 600
-    tolerance: 200
   # 以下 select 组的候选由 tools/build-clash.py 从 config/default.conf 照抄，
   # Shadowrocket 的 policy-select-name 在这里体现为「排第一」。
   - name: "🤖 AI 服务"
@@ -429,7 +411,6 @@ proxy-groups:
       - "🔧 手动选择"
       - "🔐 VLESS 节点"
       - "⚡ HY2 节点"
-      - "🔒 ANYTLS 节点"
       - "DIRECT"
   - name: "📹 YOUTUBE"
     type: select

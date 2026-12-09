@@ -72,18 +72,18 @@ BUILTIN_TYPES = ['Direct', 'Reject', 'RejectDrop', 'Compatible', 'Pass',
 # mihomo 的 adapter/outboundgroup/groupbase.go:211 实现了它，所以这里能做。
 # 没有 include-type，只能反着排除其余全部类型。
 #
-# 只列两家机场合并后确实有的协议。筛完为空的组在 mihomo 里只剩 COMPATIBLE（等同
-# DIRECT），挂在 🚀 / 🤖 上就是一个标着协议名、实际直连的开关。只装一家时 🔒 ANYTLS
-# （只有落云有）会是空的——README 已写明，这时别选它。
-# 旧机场只有 vless 与 hysteria2，落云以 anytls 为主（另有 1 个 vless、2 个 hysteria2；
-# 它的 5 个 vmess 全是公告伪节点）。有真实 vmess / trojan 节点后把下面两行加回，
+# 只列订阅里确实有的协议。筛完为空的组在 mihomo 里只剩 COMPATIBLE（等同 DIRECT），
+# 挂在 🚀 / 🤖 上就是一个标着协议名、实际直连的开关。
+# 旧机场只有 vless 与 hysteria2。🔒 ANYTLS 只收得到落云的节点（落云以 anytls 为主，
+# 另有 1 个 vless、2 个 hysteria2；它的 5 个 vmess 全是公告伪节点），落云不再使用后
+# 是空组，2026-12 删除。有真实 vmess / trojan / anytls 节点后把下面对应的行加回，
 # 并用 tools/check-direct.py 核对（它会按节点真实 type 算出每个协议组的成员）。
 #   ('🧩 VMESS 节点',  'Vmess'),
 #   ('🐴 TROJAN 节点', 'Trojan'),
+#   ('🔒 ANYTLS 节点', 'AnyTLS'),
 PROTOCOLS = [
     ('🔐 VLESS 节点',  'Vless'),
     ('⚡ HY2 节点',    'Hysteria2'),
-    ('🔒 ANYTLS 节点', 'AnyTLS'),
 ]
 
 # ---- Clash 独有的规则 ----
@@ -393,8 +393,8 @@ def main():
     A('      enable: true')
     A('      url: %s' % TEST_URL)
     A('      interval: 300')
-    A('  # 第二家机场（例如落云）。分组都是 include-all，加进来就会按节点名自动归组；')
-    A('  # 🇰🇷 韩国直连 / 🔒 ANYTLS 等只有它有节点，只装一家时这些组是空的（空组等同直连）。')
+    A('  # 第二家机场。分组都是 include-all，加进来就会按节点名自动归组；')
+    A('  # 没有单独分组的地区（韩国等）与协议（AnyTLS 等）经 ♻️ / 🔯 / 🔮 / 🔧 使用。')
     A('  # airport-b:')
     A('  #   type: http')
     A('  #   url: "https://第二家机场的订阅地址?flag=clash"')
