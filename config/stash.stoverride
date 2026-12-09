@@ -150,8 +150,8 @@ proxy-groups: #!replace
   - name: "🚀 节点选择"
     type: select
     proxies:
-      - "✅ 狮城未送中"
       - "✅ 日本未送中"
+      - "✅ 狮城未送中"
       - "✅ 香港未送中"
       - "♻️ 自动选择"
       - "🔯 故障转移"
@@ -289,9 +289,9 @@ proxy-groups: #!replace
   - name: "🤖 AI 服务"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
       - "🇯🇵 日本直连"
-      - "🇸🇬 狮城直连"
+      - "🇺🇲 美国直连"
+      - "🇹🇼 台湾直连"
       - "🇬🇧 英国直连"
       - "🔧 手动选择"
       - "DIRECT"
@@ -311,18 +311,15 @@ proxy-groups: #!replace
   - name: "🎥 NETFLIX"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
-      - "🇸🇬 狮城直连"
-      - "🇭🇰 香港直连"
       - "🇯🇵 日本直连"
+      - "🇹🇼 台湾直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎬 DISNEY+"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
-      - "🇸🇬 狮城直连"
       - "🇯🇵 日本直连"
+      - "🇹🇼 台湾直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎦 HBO"
@@ -335,13 +332,15 @@ proxy-groups: #!replace
   - name: "📦 PRIMEVIDEO"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
       - "🇯🇵 日本直连"
+      - "🇺🇲 美国直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎧 SPOTIFY"
     type: select
     proxies:
+      - "🇯🇵 日本直连"
+      - "🇺🇲 美国直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎶 TIKTOK"

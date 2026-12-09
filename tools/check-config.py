@@ -1283,7 +1283,7 @@ def check_test_params(cfg):
     """自动测速组的 interval / tolerance 三份配置必须一致。
 
     Clash 那份曾经在生成器里各写各的：地区直连组 300 / 50，而 default.conf、Stash 与
-    README 都是 600 / 200。🤖 AI 服务 默认落在 🇺🇲 美国直连 上，容差小了出口更常跳，
+    README 都是 600 / 200。🤖 AI 服务 默认落在地区直连组上，容差小了出口更常跳，
     正是「IP 稳定性」一节要避免的。数值现在只在 build-stash.py 的 AUTO_TEST /
     REGION_TEST 定义；这里拿 default.conf 的手写值去对两份生成物里的同名组。
     """

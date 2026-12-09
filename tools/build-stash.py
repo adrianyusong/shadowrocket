@@ -270,7 +270,7 @@ TEST_URL = 'https://www.gstatic.com/generate_204'
 
 # 测速参数 (interval 秒, tolerance 毫秒)，只在这里定义，两个生成器共用；default.conf
 # 手写同一组数值，check-config.py 的 check_test_params 核对三份一致。
-# Clash 那份曾经各写各的，漂成了 300 / 50——🤖 AI 服务 默认落在 🇺🇲 美国直连 上，
+# Clash 那份曾经各写各的，漂成了 300 / 50——🤖 AI 服务 默认落在地区直连组上，
 # 容差一小出口就更常跳，正是 README「IP 稳定性」要避免的。
 AUTO_TEST = (300, 100)      # ♻️ 自动选择；🔯 故障转移 / 🔮 负载均衡 只用 interval
 REGION_TEST = (600, 200)    # 地区直连组、☁️ CF优选，以及 Clash 的协议分组
