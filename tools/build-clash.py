@@ -38,6 +38,11 @@ _spec.loader.exec_module(bs)
 BASE = bs.BASE
 MRS_BASE = BASE.rsplit('stash/', 1)[0] + 'mrs/'
 TEST_URL = bs.TEST_URL
+# 测速只认 204。不写 expected-status 时 mihomo 接受任何状态码
+# （common/utils/ranges.go 的 IntRanges.Check：区间为空即通过），出口被劫持、
+# 返回 200 登录页或 302 跳转的节点也会被判为可用，自动组还可能选中它。
+# TEST_URL 是 generate_204，正常出口必定回 204。
+EXPECTED_STATUS = '204'
 
 # mihomo 的全部节点协议（constant/adapters.go 的 AdapterType.String()）。
 # 注意大小写形式：group 层的 exclude-type 比较的是 p.Type().String()，
@@ -278,7 +283,7 @@ def main():
     A('# 以下地理库设置只对 Clash Verge 等桌面 mihomo 客户端生效。Clash for Apple 的')
     A('# 地理库由 App 统一准备（iOS / tvOS 用预编译资源），这几项在那里不起作用。')
     A('# 规则里用到地理库的有三处：GEOIP,CN、GEOSITE,CN，以及 classical 集里的 IP-ASN')
-    A('# （ai / telegram / meta / china 共 9 条）。ASN 库在 Clash for Apple 上不会由隧道')
+    A('# （telegram / meta / china 共 7 条）。ASN 库在 Clash for Apple 上不会由隧道')
     A('# 自动下载——到 App 的「资源」页确认它已备好，否则那几条 IP-ASN 不生效。')
     A('#')
     A('# GeoIP 数据库默认从 GitHub raw 拉，17 MB 直连几乎必定超时，')
@@ -393,6 +398,7 @@ def main():
     A('      enable: true')
     A('      url: %s' % TEST_URL)
     A('      interval: 300')
+    A('      expected-status: %s' % EXPECTED_STATUS)
     A('  # 第二家机场（例如落云）。分组都是 include-all，加进来就会按节点名自动归组；')
     A('  # 🇰🇷 韩国直连 / 🔒 ANYTLS 等只有它有节点，只装一家时这些组是空的（空组等同直连）。')
     A('  # airport-b:')
@@ -411,6 +417,7 @@ def main():
     A('  #     enable: true')
     A('  #     url: %s' % TEST_URL)
     A('  #     interval: 300')
+    A('  #     expected-status: %s' % EXPECTED_STATUS)
     A('  # 自建 CF 节点（edgetunnel 一类）作另一个来源时取消下面的注释。')
     A('  # 节点名须含独立的 CF 或 Cloudflare 才会进 ☁️ CF优选。')
     A('  # 该订阅地址含 UUID，等同密码：只写进 *.local.yaml，别提交。')
@@ -431,6 +438,8 @@ def main():
         A('    type: %s' % gtype)
         for k, v in kw.items():
             A('    %s: %s' % (k.replace('_', '-'), v))
+        if 'url' in kw:
+            A('    expected-status: %s' % EXPECTED_STATUS)
         if proxies:
             A('    proxies:')
             for x in proxies:

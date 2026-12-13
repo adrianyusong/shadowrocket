@@ -38,6 +38,26 @@ DOMAIN-SUFFIX,grok.com,twitter
 # （该组默认 DIRECT，用本地真实 IP 结账）。
 DOMAIN-SUFFIX,stripe.com,ai
 
+# 同理，AI 集里还有几类通用服务，与 AI 无关却被拖进 🤖 AI 服务（默认 🇺🇲 美国直连）：
+#   challenges.cloudflare.com：Cloudflare 人机验证（Turnstile），几乎所有挂 Cloudflare
+#     的网站都会用。验证走美国、网站本身走 🚀，出口不一致容易反复弹验证。剔除后
+#     由 proxy 集接住，与多数境外网站同走 🚀 节点选择。
+#   msn / Microsoft 的通用端点（OpenAI / Copilot 集顺带收录）：资讯、定位、遥测、
+#     App Center、Office 在线文档，与 Copilot 本身无关。剔除后由 Microsoft 集接管。
+#     Copilot 自己的 copilot.microsoft.com 与 Bing 端点不动。
+#   IP-ASN 20473（Vultr）、14061（DigitalOcean）：整家云厂商的全部 IP，直接用 IP
+#     连到任何托管在那里的服务都会进 AI 组。OpenAI 的两个具体 IP 仍由 IP-CIDR 保留。
+DOMAIN-SUFFIX,challenges.cloudflare.com,ai
+DOMAIN,api.msn.com,ai
+DOMAIN,assets.msn.com,ai
+DOMAIN,location.microsoft.com,ai
+DOMAIN,self.events.data.microsoft.com,ai
+DOMAIN,in.appcenter.ms,ai
+DOMAIN,odc.officeapps.live.com,ai
+DOMAIN-SUFFIX,api.microsoftapp.net,ai
+IP-ASN,20473,ai
+IP-ASN,14061,ai
+
 # 微信 HTTPDNS（MMTLS 解析器），被 anti-AD 误判为广告。它负责解析小程序
 # 的 servicewechat.com 等域名——被拦后小程序拿不到地址就打不开。
 # 2026-09-16 连接日志实证：dns.weixin.qq.com.cn 与其硬编码回落 IP

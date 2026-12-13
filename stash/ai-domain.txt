@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/ai.list 生成，请勿手改。
-# behavior: domain   条数: 91
+# behavior: domain   条数: 83
 +.chat.com
 +.chatgpt.com
 +.livekit.cloud
@@ -77,17 +77,9 @@ static.cloudflareinsights.com
 +.openaicom.imgix.net
 +.turn.livekit.cloud
 cdn.usefathom.com
-api.msn.com
-assets.msn.com
 gateway.bingviz.microsoft.net
 gateway.bingviz.microsoftapp.net
-in.appcenter.ms
-location.microsoft.com
-odc.officeapps.live.com
 r.bing.com
-self.events.data.microsoft.com
 services.bingapis.com
-+.api.microsoftapp.net
 +.bing-shopping.microsoft-falcon.io
-+.challenges.cloudflare.com
 +.edgeservices.bing.com

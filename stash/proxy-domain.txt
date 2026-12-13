@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/proxy.list 生成，请勿手改。
-# behavior: domain   条数: 31221
+# behavior: domain   条数: 31225
 +.a2z.com
 +.aboutamazon.cn
 +.aboutamazon.co.uk
@@ -911,16 +911,20 @@ zeenews-fonts.s3.amazonaws.com
 zftksc.cdn-settings.appsflyersdk.com
 zftksc.launches.appsflyersdk.com
 ztedevices.com
+api.msn.com
 api.waqi.info
 aqi.aqicn.org
 assets-priconne-redive-us.akamaized.net
+assets.msn.com
 cloud.oracle.com
 d1q6f0aelx0por.cloudfront.net
 d2wy8f7a9ursnm.cloudfront.net
 d36jcksde1wxzq.cloudfront.net
 github-api.arkoselabs.com
 lens.l.google.com
+location.microsoft.com
 login.microsoftonline.com
+self.events.data.microsoft.com
 +.01.org
 +.02weqj32.com
 +.04647.club

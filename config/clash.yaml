@@ -51,7 +51,7 @@ keep-alive-interval: 30
 # 以下地理库设置只对 Clash Verge 等桌面 mihomo 客户端生效。Clash for Apple 的
 # 地理库由 App 统一准备（iOS / tvOS 用预编译资源），这几项在那里不起作用。
 # 规则里用到地理库的有三处：GEOIP,CN、GEOSITE,CN，以及 classical 集里的 IP-ASN
-# （ai / telegram / meta / china 共 9 条）。ASN 库在 Clash for Apple 上不会由隧道
+# （telegram / meta / china 共 7 条）。ASN 库在 Clash for Apple 上不会由隧道
 # 自动下载——到 App 的「资源」页确认它已备好，否则那几条 IP-ASN 不生效。
 #
 # GeoIP 数据库默认从 GitHub raw 拉，17 MB 直连几乎必定超时，
@@ -212,6 +212,7 @@ proxy-providers:
       enable: true
       url: https://www.gstatic.com/generate_204
       interval: 300
+      expected-status: 204
   # 第二家机场（例如落云）。分组都是 include-all，加进来就会按节点名自动归组；
   # 🇰🇷 韩国直连 / 🔒 ANYTLS 等只有它有节点，只装一家时这些组是空的（空组等同直连）。
   # airport-b:
@@ -230,6 +231,7 @@ proxy-providers:
   #     enable: true
   #     url: https://www.gstatic.com/generate_204
   #     interval: 300
+  #     expected-status: 204
   # 自建 CF 节点（edgetunnel 一类）作另一个来源时取消下面的注释。
   # 节点名须含独立的 CF 或 Cloudflare 才会进 ☁️ CF优选。
   # 该订阅地址含 UUID，等同密码：只写进 *.local.yaml，别提交。
@@ -277,6 +279,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 300
     tolerance: 100
+    expected-status: 204
   - name: "🔯 故障转移"
     type: fallback
     include-all: true
@@ -284,6 +287,7 @@ proxy-groups:
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 300
+    expected-status: 204
   - name: "🔮 负载均衡"
     type: load-balance
     include-all: true
@@ -292,6 +296,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 300
     strategy: consistent-hashing
+    expected-status: 204
   - name: "🔧 手动选择"
     type: select
     include-all: true
@@ -306,6 +311,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "✅ 日本未送中"
     type: url-test
     include-all: true
@@ -314,6 +320,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "✅ 香港未送中"
     type: url-test
     include-all: true
@@ -322,6 +329,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   # 地区直连线路（地区 × 无中转）、自建 CF。与 Stash 同一份定义
   # （build-stash.py 的 DIRECTS / CF_GROUP），都过 guard() 排除伪节点。
   # 英文缩写用逆序环视包裹，否则裸 US 在忽略大小写下会吃掉 Russia / Australia。
@@ -333,6 +341,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🇯🇵 日本直连"
     type: url-test
     include-all: true
@@ -341,6 +350,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🇸🇬 狮城直连"
     type: url-test
     include-all: true
@@ -349,6 +359,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🇭🇰 香港直连"
     type: url-test
     include-all: true
@@ -357,6 +368,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🇹🇼 台湾直连"
     type: url-test
     include-all: true
@@ -365,6 +377,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🇬🇧 英国直连"
     type: url-test
     include-all: true
@@ -373,6 +386,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🇰🇷 韩国直连"
     type: url-test
     include-all: true
@@ -381,6 +395,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "☁️ CF优选"
     type: url-test
     include-all: true
@@ -389,6 +404,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   # 协议分组（Clash 独有）。mihomo 没有 include-type，只能反着排除其余全部类型。
   # 这些名字是 AdapterType.String() 的形式——group 层比较的是它，
   # 不是配置里的 type: 值，所以必须写 Shadowsocks 而不是 ss。
@@ -401,6 +417,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "⚡ HY2 节点"
     type: url-test
     include-all: true
@@ -409,6 +426,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   - name: "🔒 ANYTLS 节点"
     type: url-test
     include-all: true
@@ -417,6 +435,7 @@ proxy-groups:
     url: https://www.gstatic.com/generate_204
     interval: 600
     tolerance: 200
+    expected-status: 204
   # 以下 select 组的候选由 tools/build-clash.py 从 config/default.conf 照抄，
   # Shadowrocket 的 policy-select-name 在这里体现为「排第一」。
   - name: "🤖 AI 服务"
@@ -1187,9 +1206,7 @@ rule-providers:
       - "DOMAIN-KEYWORD,claude"
       - "DOMAIN-KEYWORD,museai"
       - "DOMAIN-KEYWORD,openai"
-      - "IP-ASN,20473,no-resolve"
       - "DOMAIN-KEYWORD,openaicom-api"
-      - "IP-ASN,14061,no-resolve"
   telegram-domain:
     type: http
     behavior: domain
