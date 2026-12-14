@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/proxy.list 生成，请勿手改。
-# behavior: domain   条数: 31225
+# behavior: domain   条数: 31226
 +.a2z.com
 +.aboutamazon.cn
 +.aboutamazon.co.uk
@@ -1240,6 +1240,7 @@ self.events.data.microsoft.com
 +.520avtv.com
 +.520cc.cc
 +.5238.me
++.52av.be
 +.52av.com
 +.52av.one
 +.52fuliji.cc
