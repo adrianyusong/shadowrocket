@@ -8,3 +8,6 @@
 *.png    binary
 # mihomo 的预编译规则集（tools/build-mrs.py），换行转换会把它弄坏
 *.mrs    binary
+
+# 自托管的远程脚本按上游原样保存，check-config.py 按 script/SHA256SUMS 核对哈希，不能做任何换行转换
+script/*.js -text

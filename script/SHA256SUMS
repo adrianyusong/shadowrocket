@@ -1,0 +1,6 @@
+# 自托管的远程脚本。每行：SHA-256  文件名  上游地址
+# 文件按上游 Release 附件原样保存（下载于 2026-12-15），check-config.py 逐个核对哈希，
+# 文件被改动或换掉都会失败。升级：下载新版本附件、换文件名里的版本号、更新这一行与
+# config/default.conf 的 script-path，并先读上游的变更说明——脚本运行在 MITM 解密后的明文流量上。
+# iRingo News：Apache-2.0，许可证原文见 LICENSE.iringo-news。
+04702194e559f448b78b169fa266719898ece4da725e49d89dd730df844703fc  iringo-news-v3.2.1-request.bundle.js  https://github.com/NSRingo/News/releases/download/v3.2.1/request.bundle.js

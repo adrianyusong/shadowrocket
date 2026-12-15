@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/proxy.list 生成，请勿手改。
-# behavior: domain   条数: 31226
+# behavior: domain   条数: 31230
 +.a2z.com
 +.aboutamazon.cn
 +.aboutamazon.co.uk
@@ -2889,6 +2889,7 @@ self.events.data.microsoft.com
 +.auntymaza.com
 +.auphf.ac.uk
 +.auroraoss.com
++.auth0.com
 +.authorxml.com
 +.authpass.app
 +.authy.com
@@ -11184,6 +11185,7 @@ self.events.data.microsoft.com
 +.idecosoftware.ru
 +.idelreal.org
 +.identrust.co.uk
++.identrust.com
 +.identrust.net
 +.idgo.ac.uk
 +.idnike.com
@@ -11759,7 +11761,9 @@ self.events.data.microsoft.com
 +.interactivesex.xxx
 +.intercamcashpassport.com.mx
 +.intercom.com
++.intercom.io
 +.intercomassets.com
++.intercomcdn.com
 +.interforest.org
 +.international-house-london.ac.uk
 +.international-union-crystallography.ac.uk

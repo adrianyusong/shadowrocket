@@ -11,7 +11,7 @@
 真实依据取自 Clash 格式的订阅文件（Clash Verge 的 profiles 目录下就有）：
     network: ws  -> 中转（前置 Cloudflare，出口是共享边缘 IP）
     其余         -> 直连（reality / tcp / hysteria2 等）
-与 clash-verge/script.js 的判断口径一致。
+（原 clash-verge/script.js 用的也是这个口径，该脚本已删除。）
 
 订阅文件含服务器地址与凭据，本工具只在本地读取，不写出任何字段。
 换机场或机场改了命名后重跑一次即可。

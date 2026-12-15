@@ -134,6 +134,7 @@ http:
   mitm:
     - "g.cn"
     - "*.g.cn"
+    - "google.cn"
     - "www.google.cn"
     - "*.google.cn"
   # google.cn / g.cn 是 Google 中国的旧域名，2010 年退出后只剩跳转落地页。
@@ -1145,6 +1146,9 @@ rules: #!replace
   # 实测 19 个常见广告域名只覆盖 4 个，完整版 Advertising 也只到 2/15；
   # anti-AD 同组覆盖 13/19，且对九个正常服务 0 误伤。
   # 代价：规则总量从 2.3 万涨到 12.3 万，iOS 端加载表现未在设备上验证。
+  # Shadowrocket 里这一份和下面的 china / proxy 拆成相邻两行：DOMAIN-SET 装纯域名，
+  # RULE-SET 装关键词、IP 段等其余规则，合起来等于原来一份（见 build-stash.py 的
+  # SR_DOMAINSET_SLUGS）。两行之间不要插别的规则。Stash / Clash 照旧引用完整规则集。
   # simility.com 是 PayPal 风控引擎，已在 tools/exclude.txt 里豁免，
   # 不会被广告段抢走。
   - RULE-SET,reject-ads-domain,🛑 广告拦截

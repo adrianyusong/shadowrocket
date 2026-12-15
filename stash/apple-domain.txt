@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/apple.list 生成，请勿手改。
-# behavior: domain   条数: 1813
+# behavior: domain   条数: 1814
 appleid.apple.com
 appleid.cdn-apple.com
 gsa.apple.com
@@ -13,6 +13,7 @@ developer.apple.com
 devimages-cdn.apple.com
 devstreaming-cdn.apple.com
 docs-assets.developer.apple.com
+gspe1-ssl.ls.apple.com
 hls-svod.itunes.apple.com
 itunes.apple.com
 js-cdn.music.apple.com

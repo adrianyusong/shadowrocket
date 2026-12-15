@@ -107,15 +107,7 @@ python tools/tail-clash.py "wss://<地址:端口>/logs?level=info" --token <密�
 `--fingerprint` 钉住 App 自签的证书，对不上就拒绝连接，密钥不会发出去。用完把外部控制器
 改回「使用配置」。
 
-**Clash Verge**：直接改本地文件，或用下面的扩展脚本从节点属性动态重建分组。
-注意 `clash-verge/` 下的脚本与配置是按旧机场调的，**还没有适配落云**：套在落云上时
-伪节点过滤漏掉「请更新订阅」「客户端」和 `🇦🇶` 公告节点，AnyTLS 节点会被当成
-Hy2 / VLESS，AI 默认会落到香港。落云请用 `config/clash.yaml`（两家都已适配）。
-
-```
-https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/clash-verge/script.js
-https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/clash-verge/config.yaml
-```
+**Clash Verge**：直接导入上面的 `config/clash.yaml`（落云与另一家机场都已适配）。原来的 `clash-verge/` 扩展脚本与独立配置是按旧机场调的、一直没有适配落云，已于 2026-12 删除；还在用那两个 raw 地址的，请换成 `config/clash.yaml`。
 
 ### 镜像
 
@@ -392,8 +384,7 @@ Gemini、AI Studio、NotebookLM 等 Google 系 AI 也归 `📢 谷歌服务`（2
 | `module/` | 模块（`.module` / `.sgmodule`） |
 | `stash/` | Stash 的规则集（`.txt`）；Clash 内嵌的 classical 规则与 `mrs/` 都取自这里 |
 | `mrs/` | Clash 用的 MRS 规则集（由 `stash/` 的 domain / ipcidr 转换，二进制） |
-| `clash-verge/` | Clash Verge Rev 扩展脚本与独立配置 |
-| `script/` | 重写脚本（`.js`） |
+| `script/` | 自托管的重写脚本（`.js`），`SHA256SUMS` 记录哈希与上游地址，`check-config.py` 逐个核对 |
 | `tools/` | 维护脚本 |
 
 ### 规则集为什么收编进仓库
@@ -571,7 +562,7 @@ warning / error。
 `mrs/*.mrs`（测的是这次提交的内容）；MRS 是二进制，按它的 `stash/` 源文件核对条数——转换丢了
 条目或 `mrs/` 没跟着重新生成，都会在这里失败。classical 内嵌在配置里，按 payload 条数核对，
 内容是否与 `stash/` 源文件一致由 `check-config.py` 逐条比对。配置里不带
-控制器，测试时临时注入一个只绑 `127.0.0.1` 的。`clash-verge/config.yaml` 的规则集在外部站点，只做 `-t` 解析。升级内核时改
+控制器，测试时临时注入一个只绑 `127.0.0.1` 的。升级内核时改
 `MIHOMO_REF`，再用 `python tools/check-mihomo.py --print-pins` 取各平台的官方 SHA-256 更新 `PINS`。
 什么时候该升：`sync-modules.py` 每周对照 [clash.md/core](https://clash.md/core) 上 Clash Core
 所基于的 mihomo 版本，与 `MIHOMO_REF` 不一致时在同步告警里提醒。
