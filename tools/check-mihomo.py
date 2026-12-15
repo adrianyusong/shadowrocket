@@ -24,7 +24,6 @@ check-config.py 用 Python 的 re / PyYAML 去「推测」mihomo 会怎么理解
     用 --config 测别的配置、它又引用 text 格式的 classical 文件时，「载入条数 + 内核
     不认的 USER-AGENT 条数」须等于文件行数，USER-AGENT 的告警在白名单内。
   * 配置里不带控制器（公开模板不该开任何监听），测试时临时注入一个只绑 127.0.0.1 的。
-  * clash-verge/config.yaml 的规则集在外部站点，这里只做 -t（解析）这一层。
 
 升级内核：改 sync-modules.py 的 MIHOMO_REF，再用 --print-pins 取新版本各平台的
 官方 SHA-256 更新下面的 PINS。
@@ -96,7 +95,7 @@ GEOX_ASSET = {'geoip': 'geoip.dat', 'geosite': 'geosite.dat',
 GEODATA_TTL = 7 * 86400
 
 DEFAULT_LIVE = os.path.join(ROOT, 'config', 'clash.yaml')
-DEFAULT_PARSE_ONLY = [os.path.join(ROOT, 'clash-verge', 'config.yaml')]
+DEFAULT_PARSE_ONLY = []  # 只做 -t 解析的额外配置；原 clash-verge/config.yaml 已删除
 STASH_DIR = os.path.join(ROOT, 'stash')
 MRS_DIR = os.path.join(ROOT, 'mrs')
 FIXTURE = os.path.join(ROOT, 'tools', 'fixtures', 'mihomo-nodes.yaml')

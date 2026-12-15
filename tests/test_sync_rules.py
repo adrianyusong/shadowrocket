@@ -61,3 +61,17 @@ def test_check_shrink_thresholds(sync_rules, tmp_path, monkeypatch):
 
     # 磁盘上还没有文件的策略（新加的上游）不参与比较，哪怕一条都没有
     assert sync_rules.check_shrink({c: []}) == []
+
+
+def test_keyword_to_suffix_only_for_full_hostnames_in_ads(sync_rules):
+    ads = '🛑 广告拦截'
+    k2s = sync_rules.keyword_to_suffix
+    # 完整主机名当关键词会误伤（s1.pstatp.com 也匹配 ss1.pstatp.com），转成后缀
+    assert k2s('DOMAIN-KEYWORD', 's1.pstatp.com', ads) == 'DOMAIN-SUFFIX'
+    # 真正的关键词片段保持原样
+    assert k2s('DOMAIN-KEYWORD', 'adservice', ads) == 'DOMAIN-KEYWORD'
+    assert k2s('DOMAIN-KEYWORD', 'ad.', ads) == 'DOMAIN-KEYWORD'
+    # 只动广告拦截，其他策略的关键词不碰
+    assert k2s('DOMAIN-KEYWORD', 'google.com', '🚀 节点选择') == 'DOMAIN-KEYWORD'
+    # 其他类型不受影响
+    assert k2s('DOMAIN', 's1.pstatp.com', ads) == 'DOMAIN'

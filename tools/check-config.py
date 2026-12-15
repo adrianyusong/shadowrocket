@@ -346,7 +346,7 @@ def check_no_block(rules, cfg):
     blockers = {'reject-ads', 'reject-privacy'}
     idx = [(t, v) for t, v, n in rules if n in blockers]
     for sec, i, s in sections(cfg):
-        if sec == '[Rule]' and s.startswith('DOMAIN') and not s.startswith('RULE-SET'):
+        if sec == '[Rule]' and s.startswith('DOMAIN') and not s.startswith('DOMAIN-SET'):
             p = [x.strip() for x in s.split(',')]
             if len(p) >= 3 and p[2].startswith(BLOCK_POLICIES):
                 idx.append((p[0], p[1]))
@@ -358,14 +358,94 @@ def check_no_block(rules, cfg):
 
 
 def check_rulesets_exist(cfg):
-    for m in re.finditer(r'RULE-SET,(\S+?)\s*,', cfg):
+    for m in re.finditer(r'(?:RULE|DOMAIN)-SET,(\S+?)\s*,', cfg):
         url = m.group(1)
         if 'adrianyusong' not in url:
             warn('仍引用外部规则集，收编后应指向本仓库: %s' % url)
             continue
-        fname = url.rsplit('/', 1)[-1]
-        if not os.path.exists(os.path.join(RULEDIR, fname)):
+        fname = url.split('/rule/', 1)[-1]
+        if not os.path.exists(os.path.join(RULEDIR, *fname.split('/'))):
             fail('配置引用了不存在的规则文件: rule/%s' % fname)
+
+
+SCRIPT_DIR = os.path.join(ROOT, 'script')
+SELF_SCRIPT = 'https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/script/'
+
+
+def check_scripts(cfg):
+    """[Script] 的 script-path：自托管的必须在 script/SHA256SUMS 里登记且哈希一致；
+    仍指向外部的告警。脚本跑在 MITM 解密后的明文流量上，只钉 Release 版本号挡不住
+    同名附件被重新上传，所以原样存一份并核对哈希。"""
+    import hashlib
+    sums = {}
+    path = os.path.join(SCRIPT_DIR, 'SHA256SUMS')
+    if os.path.exists(path):
+        for line in io.open(path, encoding='utf-8'):
+            parts = line.split()
+            if parts and not line.startswith('#') and len(parts) >= 2:
+                sums[parts[1]] = parts[0].lower()
+    for name, want in sums.items():
+        f = os.path.join(SCRIPT_DIR, name)
+        if not os.path.exists(f):
+            fail('script/SHA256SUMS 登记了不存在的文件: script/%s' % name)
+            continue
+        got = hashlib.sha256(open(f, 'rb').read()).hexdigest()
+        if got != want:
+            fail('script/%s 的 SHA-256 与 script/SHA256SUMS 不符（%s，应为 %s）：'
+                 '文件被改动或换掉了' % (name, got[:12], want[:12]))
+    external = []
+    for sec, i, s in sections(cfg):
+        if sec != '[Script]':
+            continue
+        m = re.search(r'script-path\s*=\s*([^,\s]+)', s)
+        if not m:
+            continue
+        url = m.group(1)
+        if url.startswith(SELF_SCRIPT):
+            name = url[len(SELF_SCRIPT):]
+            if name not in sums:
+                fail('L%d 的 script-path 指向 script/%s，但它没有登记在 script/SHA256SUMS' % (i, name))
+        elif url not in external:
+            external.append(url)
+    for url in external:
+        warn('脚本仍从外部加载，未自托管、未核对哈希: %s' % url)
+
+
+def check_sr_split(cfg):
+    """大集在 Shadowrocket 里拆成相邻的 DOMAIN-SET + RULE-SET（build-stash.py 的
+    SR_DOMAINSET_SLUGS）。核对三件事：
+      1. [Rule] 里这几个集只以拆分后的两行出现，且两行相邻、同一策略、DOMAIN-SET 在前；
+         中间插进别的规则，就可能先于后半份命中，结果与原来一份不同；
+      2. 拆分产物与完整的 rule/<slug>.list 一致（手改或漏生成会让两端悄悄分叉）；
+      3. 完整的 rule/<slug>.list 不再被 [Rule] 直接引用，否则同一份规则加载两遍。"""
+    bs = _tool('build-stash.py')
+    lines = [s for sec, i, s in sections(cfg) if sec == '[Rule]' and not s.startswith('#')]
+    for slug in bs.SR_DOMAINSET_SLUGS:
+        if any(re.match(r'RULE-SET,\S+/rule/%s\.list,' % re.escape(slug), x) for x in lines):
+            fail('[Rule] 仍直接引用完整的 rule/%s.list：它已拆成 rule/split/%s.domainset + '
+                 'rule/split/%s.list，应改引用拆分后的两份' % (slug, slug, slug))
+        idx = [k for k, x in enumerate(lines)
+               if re.match(r'DOMAIN-SET,\S+/rule/split/%s\.domainset,' % re.escape(slug), x)]
+        if len(idx) != 1:
+            fail('[Rule] 里 rule/split/%s.domainset 应恰好出现一次，实际 %d 次' % (slug, len(idx)))
+            continue
+        k = idx[0]
+        nxt = lines[k + 1] if k + 1 < len(lines) else ''
+        pol = lines[k].split(',', 2)[2].strip()
+        if not re.match(r'RULE-SET,\S+/rule/split/%s\.list,%s$' % (re.escape(slug), re.escape(pol)), nxt):
+            fail('rule/split/%s.domainset 后面必须紧跟同一策略的 rule/split/%s.list，实际是: %s'
+                 % (slug, slug, nxt or '（无）'))
+        dset, rest = bs.split_for_domainset(os.path.join(RULEDIR, slug + '.list'))
+        for ext, want in (('domainset', dset), ('list', rest)):
+            path = os.path.join(RULEDIR, 'split', '%s.%s' % (slug, ext))
+            if not os.path.exists(path):
+                fail('缺少 rule/split/%s.%s，请运行 tools/build-stash.py' % (slug, ext))
+                continue
+            got = [x.strip() for x in io.open(path, encoding='utf-8')
+                   if x.strip() and not x.startswith('#')]
+            if got != want:
+                fail('rule/split/%s.%s 与 rule/%s.list 不一致（%d / 应为 %d 条），'
+                     '请运行 tools/build-stash.py' % (slug, ext, slug, len(got), len(want)))
 
 
 # skip-proxy 命中即绕过隧道，[Rule] 里写什么都无效。
@@ -518,11 +598,15 @@ def _rewrite_hosts(patterns):
 
 
 def _mitm_covers(mitm, host):
+    """MITM 列表是否覆盖 host。*.example.com 只覆盖子域，不覆盖 example.com 本身：
+    Shadowrocket 与 Surge 的通配写法一致，Stash 文档里的例子也是这样分开写的。
+    以前把顶级域也算作被覆盖，于是 hostname 只写了 *.g.cn / *.google.cn，
+    g.cn 与 google.cn 本身那两条 302 跳转一直不触发，检查却照样通过。"""
     for entry in mitm:
         e = entry.strip().strip('"')
         if e == host:
             return True
-        if e.startswith('*.') and (host == e[2:] or host.endswith(e[1:])):
+        if e.startswith('*.') and host.endswith(e[1:]):
             return True
     return False
 
@@ -606,7 +690,10 @@ def _first_policy(cfg, host):
         for sec, i, line in sections(cfg):
             if sec != '[Rule]':
                 continue
-            m = re.match(r'RULE-SET,\S+/rule/(\S+?)\.list,(.+)$', line)
+            # rule/split/ 下的 DOMAIN-SET + RULE-SET 是同一份 rule/<slug>.list 拆成的两半，
+            # 这里都按完整的那份模拟（重复一次不影响首条命中的结果）。
+            m = re.match(r'(?:RULE|DOMAIN)-SET,\S+/rule/(?:split/)?([^/\s]+?)\.(?:list|domainset),(.+)$',
+                         line)
             if m:
                 lines.append(('set', m.group(1), m.group(2).strip()))
                 continue
@@ -1610,6 +1697,8 @@ def main():
     check_select_name(cfg)
     check_order(cfg)
     check_rulesets_exist(cfg)
+    check_sr_split(cfg)
+    check_scripts(cfg)
     check_workflows()
     nsecret = check_secrets()
     check_no_resolve()

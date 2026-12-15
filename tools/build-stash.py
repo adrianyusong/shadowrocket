@@ -158,6 +158,77 @@ SR_RULE_TYPES = {'DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'IP-CIDR', 'IP-CID
                  'GEOIP', 'USER-AGENT'}
 
 
+# Shadowrocket 的 DOMAIN-SET：大集拆成「纯域名」与「其余」两份，[Rule] 里相邻两行。
+#
+# 为什么拆：rule/reject-ads.list 一份就有 10 万条，加上 proxy / china 三份占了全部
+# 15.9 万条规则的九成多，而它们几乎全是 DOMAIN / DOMAIN-SUFFIX。RULE-SET 把每一条都
+# 当通用规则加载；DOMAIN-SET 是给海量域名准备的加载格式（每行一个域名，. 开头表示
+# 含子域），blackmatrix7 的 Shadowrocket 去广告集就是这样拆的（Advertising_Domain.list
+# 用 DOMAIN-SET，Advertising.list 用 RULE-SET，两者共同使用）。Network Extension 的
+# 内存只有几十 MiB，这三份是最该换的。
+#
+# 拆法：DOMAIN,x -> x；DOMAIN-SUFFIX,x -> .x；其余（关键词、IP 段、URL-REGEX 等）
+# 原样留在 rule/split/<slug>.list。同一策略的两份相邻放，匹配结果与原来一份相同——
+# 同一个集里的规则彼此没有先后，命中谁都是同一个策略。
+#
+# rule/<slug>.list 仍是完整的那一份：Stash / Clash 的产物、check-config 的模拟分流
+# 都照旧从它派生，拆分只影响 Shadowrocket 实际下载的文件。拆分产物也由这里生成，
+# CI 重新生成后比对工作区，手改或漏生成都会被拦下。
+SR_DOMAINSET_SLUGS = ('reject-ads', 'proxy', 'china')
+SPLITDIR = os.path.join(RULEDIR, 'split')
+
+
+def split_for_domainset(path):
+    """把一份 rule/*.list 拆成 (domainset 行, 其余规则行)，都保持原顺序。"""
+    dset, rest = [], []
+    for line in io.open(path, encoding='utf-8'):
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        parts = line.split(',')
+        if parts[0] == 'DOMAIN' and len(parts) == 2:
+            dset.append(parts[1])
+        elif parts[0] == 'DOMAIN-SUFFIX' and len(parts) == 2:
+            dset.append('.' + parts[1])
+        else:
+            rest.append(line)
+    return dset, rest
+
+
+def write_sr_split():
+    """生成 rule/split/<slug>.domainset 与 rule/split/<slug>.list。返回 {slug: (域名数, 其余数)}。"""
+    os.makedirs(SPLITDIR, exist_ok=True)
+    for f in os.listdir(SPLITDIR):
+        if f.endswith(('.domainset', '.list')):
+            os.remove(os.path.join(SPLITDIR, f))
+    out = {}
+    for slug in SR_DOMAINSET_SLUGS:
+        dset, rest = split_for_domainset(os.path.join(RULEDIR, slug + '.list'))
+        head = ('# 由 tools/build-stash.py 从 rule/%s.list 拆出，请勿手改。\n'
+                '# Shadowrocket 的 [Rule] 里与 rule/split/%s.%s 相邻引用，两份合起来等于原文件。\n'
+                '# %s: %d\n\n')
+        with io.open(os.path.join(SPLITDIR, slug + '.domainset'), 'w',
+                     encoding='utf-8', newline='\n') as fh:
+            fh.write(head % (slug, slug, 'list', '域名数', len(dset)))
+            fh.write('\n'.join(dset) + '\n')
+        with io.open(os.path.join(SPLITDIR, slug + '.list'), 'w',
+                     encoding='utf-8', newline='\n') as fh:
+            fh.write(head % (slug, slug, 'domainset', '规则数', len(rest)))
+            fh.write('\n'.join(rest) + ('\n' if rest else ''))
+        out[slug] = (len(dset), len(rest))
+    return out
+
+
+def sr_set_slug(url):
+    """[Rule] 里 RULE-SET / DOMAIN-SET 的地址 -> 规则集 slug（rule/X.list、
+    rule/split/X.list、rule/split/X.domainset 都是 X）。"""
+    name = url.rsplit('/', 1)[-1]
+    for ext in ('.list', '.domainset'):
+        if name.endswith(ext):
+            return name[:-len(ext)]
+    return name
+
+
 def _sr_section(name):
     out, inside = [], False
     for line in io.open(SR_CONFIG, encoding='utf-8').read().splitlines():
@@ -183,9 +254,13 @@ def sr_rules():
             continue
         parts = [x.strip() for x in s.split(',')]
         t = parts[0]
-        if t == 'RULE-SET':
-            slug = parts[1].rsplit('/', 1)[-1].replace('.list', '')
-            out.append(('set', slug, parts[2]))
+        if t in ('RULE-SET', 'DOMAIN-SET'):
+            item = ('set', sr_set_slug(parts[1]), parts[2])
+            # DOMAIN-SET 与紧随其后的同名 RULE-SET 是同一份规则拆成的两半
+            # （见 SR_DOMAINSET_SLUGS），翻译成 Stash / Clash 时只展开一次。
+            if out and out[-1] == item:
+                continue
+            out.append(item)
         elif t == 'FINAL':
             out.append(('final', parts[1]))
         elif t in SR_RULE_TYPES:
@@ -487,6 +562,8 @@ def main():
             providers.append(('%s-%s' % (slug, kind), kind, fname))
             kinds.setdefault(slug, []).append(kind)
 
+    split = write_sr_split()
+
     out = []
     A = out.append
     A('# Stash 覆写文件（.stoverride）')
@@ -629,6 +706,7 @@ def main():
     A('  mitm:')
     A('    - "g.cn"')
     A('    - "*.g.cn"')
+    A('    - "google.cn"')
     A('    - "www.google.cn"')
     A('    - "*.google.cn"')
     A('  # google.cn / g.cn 是 Google 中国的旧域名，2010 年退出后只剩跳转落地页。')
@@ -723,6 +801,8 @@ def main():
           % (len(providers), stats['domain'], stats['ipcidr'], stats['classical']))
     print('合计 %d 条' % sum(stats.values()))
     print('覆写文件: config/stash.stoverride  (%d 行，规则 %d 条)' % (len(out), nrules))
+    print('Shadowrocket 拆分: ' + '，'.join('%s 域名 %d / 其余 %d' % (k, d, r)
+                                            for k, (d, r) in split.items()))
     return 0
 
 

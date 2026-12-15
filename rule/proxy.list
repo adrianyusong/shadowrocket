@@ -2,7 +2,7 @@
 # 由 tools/sync-rules.py 自动生成，请勿手改——改动会在下次同步时丢失。
 # 需要增补规则请写进 config/default.conf 的内联规则段。
 # 上游: blackmatrix7/ios_rule_script
-# 规则数: 31317
+# 规则数: 31321
 
 DOMAIN-SUFFIX,a2z.com
 DOMAIN-SUFFIX,aboutamazon.cn
@@ -2908,6 +2908,7 @@ DOMAIN-SUFFIX,aulic.ac.uk
 DOMAIN-SUFFIX,auntymaza.com
 DOMAIN-SUFFIX,auphf.ac.uk
 DOMAIN-SUFFIX,auroraoss.com
+DOMAIN-SUFFIX,auth0.com
 DOMAIN-SUFFIX,authorxml.com
 DOMAIN-SUFFIX,authpass.app
 DOMAIN-SUFFIX,authy.com
@@ -11203,6 +11204,7 @@ DOMAIN-SUFFIX,ideco.ru
 DOMAIN-SUFFIX,idecosoftware.ru
 DOMAIN-SUFFIX,idelreal.org
 DOMAIN-SUFFIX,identrust.co.uk
+DOMAIN-SUFFIX,identrust.com
 DOMAIN-SUFFIX,identrust.net
 DOMAIN-SUFFIX,idgo.ac.uk
 DOMAIN-SUFFIX,idnike.com
@@ -11778,7 +11780,9 @@ DOMAIN-SUFFIX,interactiveeducation.ac.uk
 DOMAIN-SUFFIX,interactivesex.xxx
 DOMAIN-SUFFIX,intercamcashpassport.com.mx
 DOMAIN-SUFFIX,intercom.com
+DOMAIN-SUFFIX,intercom.io
 DOMAIN-SUFFIX,intercomassets.com
+DOMAIN-SUFFIX,intercomcdn.com
 DOMAIN-SUFFIX,interforest.org
 DOMAIN-SUFFIX,international-house-london.ac.uk
 DOMAIN-SUFFIX,international-union-crystallography.ac.uk

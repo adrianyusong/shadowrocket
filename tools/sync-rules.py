@@ -93,6 +93,25 @@ IP_TYPES = {"IP-CIDR", "IP-CIDR6", "IP6-CIDR", "IP-ASN", "GEOIP"}
 
 SELF_HOSTED = 'adrianyusong/shadowrocket'
 
+# 拦截集里写成 DOMAIN-KEYWORD 的完整主机名改成 DOMAIN-SUFFIX。
+# 上游（主要是 anti-AD 与 blackmatrix7 Advertising）把 kepler.jd.com、s1.pstatp.com
+# 这类完整主机名写成关键词，关键词是子串匹配：s1.pstatp.com 也命中 ss1.pstatp.com，
+# a3.pstatp.com 也命中 pa3.pstatp.com——拦掉的不止它本身。改成后缀只拦它和它的子域，
+# 这正是写下这条规则的本意；关键词还要逐条做子串扫描，换成后缀也更省。
+# 判定只认「像主机名」的值：含点、首尾不是点、最后一段是纯字母的顶级域（.cc .com .cn
+# 等）。adservice.google. 这类刻意留尾点、跨顶级域匹配的关键词不动。
+# 只作用于下面这几个拦截策略；先查 exclude.txt（按原始类型），再改写，再去重。
+KEYWORD_TO_SUFFIX_POLICIES = {'🛑 广告拦截'}
+HOSTNAME_RE = re.compile(r'^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,24}$')
+
+
+def keyword_to_suffix(rtype, value, policy):
+    """拦截集里的完整主机名关键词改写为 DOMAIN-SUFFIX，其余原样返回。"""
+    if (rtype == 'DOMAIN-KEYWORD' and policy in KEYWORD_TO_SUFFIX_POLICIES
+            and HOSTNAME_RE.match(value.lower())):
+        return 'DOMAIN-SUFFIX'
+    return rtype
+
 # 缩水阈值。上游偶尔会返回截断的内容或整段改版，原先只拦「整个策略 0 条」，
 # 少了一大半照样提交、推给设备。近 7 次同步单文件最大删除约 3%，
 # 阈值留出余量：单文件少于原来的 90% 且至少少 50 条，或总量少于 95%，就中止。
@@ -166,8 +185,13 @@ def order_by_rule(sets):
     akadns.net、xboxlive.com/.cn 三处。都已写进 exclude.txt。
     """
     cfg = io.open(os.path.join(ROOT, 'config', 'default.conf'), encoding='utf-8').read()
-    order = [m.group(1) for m in re.finditer(r'^RULE-SET,\S+/rule/(\S+?)\.list,', cfg, re.M)]
-    rank = {slug: i for i, slug in enumerate(order)}
+    # 大集在 [Rule] 里拆成相邻的 DOMAIN-SET + RULE-SET 两行（rule/split/，见
+    # build-stash.py 的 SR_DOMAINSET_SLUGS），两行都归同一个 slug，取第一次出现的位置。
+    order = [m.group(1) for m in re.finditer(
+        r'^(?:RULE|DOMAIN)-SET,\S+/rule/(?:split/)?([^/\s]+?)\.(?:list|domainset),', cfg, re.M)]
+    rank = {}
+    for i, slug in enumerate(order):
+        rank.setdefault(slug, i)
     return sorted(sets, key=lambda s: rank.get(SLUG.get(s[1]), len(order)))
 
 
@@ -276,6 +300,8 @@ def main():
             if hit:
                 excluded[hit] += 1
                 continue
+            rtype = keyword_to_suffix(rtype, value, policy)
+            key = (rtype, value)
             if key in seen:
                 # 首次出现的策略优先，与自上而下匹配一致
                 if seen[key] != policy:

@@ -57,6 +57,30 @@ DOMAIN,odc.officeapps.live.com,ai
 DOMAIN-SUFFIX,api.microsoftapp.net,ai
 IP-ASN,20473,ai
 IP-ASN,14061,ai
+# AI 集里另一批通用条目：Meta 全站、登录 / 搜索 / 客服 / 功能开关 / 证书 / 统计的
+# 第三方服务。它们被 OpenAI / Meta AI 用到，但同样服务于成千上万个普通网站和 App，
+# 放在 AI 集里等于把 Facebook、Instagram 的图片 CDN 和各站点的登录、搜索框统统
+# 送去 🇺🇲 美国直连。剔除后 facebook.com / fbcdn.net / meta.com / graph.facebook.com
+# 由 meta.list 接住走 📘 META，其余随 proxy 集或 FINAL 走 🚀 节点选择。
+# AI 自己的域名（meta.ai、imagine.meta.com、anthropic.auth0.com 等）保留。
+# gspe1-ssl.ls.apple.com 是 Apple 定位国家代码接口，[Rule] 里有内联直连，
+# 但 AI 集排在它前面，会先把它判给 AI；剔除后内联直连才生效（Stash / Clash 同理）。
+DOMAIN-SUFFIX,facebook.com,ai
+DOMAIN-SUFFIX,fbcdn.net,ai
+DOMAIN-SUFFIX,meta.com,ai
+DOMAIN,graph.facebook.com,ai
+DOMAIN-SUFFIX,auth0.com,ai
+DOMAIN-SUFFIX,algolia.net,ai
+DOMAIN-SUFFIX,intercom.io,ai
+DOMAIN-SUFFIX,intercomcdn.com,ai
+DOMAIN,api-iam.intercom.io,ai
+DOMAIN-SUFFIX,launchdarkly.com,ai
+DOMAIN-SUFFIX,identrust.com,ai
+DOMAIN,static.cloudflareinsights.com,ai
+DOMAIN,cdn.usefathom.com,ai
+DOMAIN,browser-intake-datadoghq.com,ai
+DOMAIN-SUFFIX,observeit.net,ai
+DOMAIN,gspe1-ssl.ls.apple.com,ai
 
 # 微信 HTTPDNS（MMTLS 解析器），被 anti-AD 误判为广告。它负责解析小程序
 # 的 servicewechat.com 等域名——被拦后小程序拿不到地址就打不开。
