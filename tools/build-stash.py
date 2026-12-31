@@ -79,14 +79,16 @@ AUTO_FILTER = '(?i)^(?!.*(' + EXCLUDE_INFO + '|' + CF_NODE + ')).*$'
 # 英文缩写一律用逆序环视包裹——裸 US 在忽略大小写下
 # 会匹配 Russia / Australia / Brussels / Plus，把俄罗斯澳洲节点混进美国组。
 REGIONS = [
-    ('🇭🇰 香港', r'(?i)(香港|港岛|深港|沪港|Hong ?Kong|(?<![A-Za-z])(HK|HKG)(?![A-Za-z]))'),
-    ('🇹🇼 台湾', r'(?i)(台湾|台灣|台北|臺灣|Taiwan|(?<![A-Za-z])(TW|TPE)(?![A-Za-z]))'),
-    ('🇯🇵 日本', r'(?i)(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z]))'),
-    ('🇸🇬 狮城', r'(?i)(新加坡|狮城|獅城|Singapore|(?<![A-Za-z])(SG|SIN)(?![A-Za-z]))'),
-    ('🇺🇲 美国', r'(?i)(美国|美國|美西|美东|美東|洛杉矶|圣何塞|西雅图|达拉斯|凤凰城|United ?States|(?<![A-Za-z])(US|USA|LAX|SJC)(?![A-Za-z]))'),
-    # 🇰🇷 韩国：落云有 3 个韩国节点，已加回。只装旧机场订阅时为空。
-    ('🇰🇷 韩国', r'(?i)(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z]))'),
-    ('🇬🇧 英国', r'(?i)(英国|英國|伦敦|倫敦|London|(?<![A-Za-z])(UK|GB|LHR)(?![A-Za-z]))'),
+    ('🇭🇰 香港', r'(?i)(香港|港岛|深港|沪港|Hong ?Kong|(?<![A-Za-z])(HK|HKG)(?![A-Za-z])|🇭🇰)'),
+    ('🇹🇼 台湾', r'(?i)(台湾|台灣|台北|臺灣|Taiwan|(?<![A-Za-z])(TW|TPE)(?![A-Za-z])|🇹🇼)'),
+    ('🇯🇵 日本', r'(?i)(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z])|🇯🇵)'),
+    ('🇸🇬 狮城', r'(?i)(新加坡|狮城|獅城|Singapore|(?<![A-Za-z])(SG|SIN)(?![A-Za-z])|🇸🇬)'),
+    ('🇺🇲 美国', r'(?i)(美国|美國|美西|美东|美東|洛杉矶|圣何塞|西雅图|达拉斯|凤凰城|United ?States|(?<![A-Za-z])(US|USA|LAX|SJC)(?![A-Za-z])|🇺🇸|🇺🇲)'),
+    # 🇰🇷 韩国：只有落云有韩国节点（3 个）。落云不再使用后 🇰🇷 韩国直连 是空组
+    # （空组等同直连），2026-12 删除。换上有韩国节点的机场后把下面这行与
+    # DIRECT_REGIONS 里的 '🇰🇷 韩国' 加回，default.conf 的组与 🚀 的候选同步加回：
+    #   ('🇰🇷 韩国', r'(?i)(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z])|🇰🇷)'),
+    ('🇬🇧 英国', r'(?i)(英国|英國|伦敦|倫敦|London|(?<![A-Za-z])(UK|GB|LHR)(?![A-Za-z])|🇬🇧)'),
 ]
 
 # 直连线路分组：地区 × 无中转。与 Shadowrocket 的同名分组同一判据。
@@ -100,7 +102,7 @@ REGIONS = [
 # mihomo 用 dlclark/regexp2（.NET 兼容），Stash 用系统正则，两者都支持
 # (?= / (?! / (?<!，所以直接用单条带环视的 filter，与 Shadowrocket 一致。
 RELAY_EXCLUDE = r'(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發))'
-DIRECT_REGIONS = ['🇺🇲 美国', '🇯🇵 日本', '🇸🇬 狮城', '🇭🇰 香港', '🇹🇼 台湾', '🇬🇧 英国', '🇰🇷 韩国']
+DIRECT_REGIONS = ['🇺🇲 美国', '🇯🇵 日本', '🇸🇬 狮城', '🇭🇰 香港', '🇹🇼 台湾', '🇬🇧 英国']
 
 
 def direct_filter(region_rx):

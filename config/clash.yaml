@@ -1,7 +1,7 @@
 # Clash for Apple / Clash Verge 完整配置
 # 由 tools/build-clash.py 生成，请勿手改——下次同步会覆盖。
 # https://github.com/adrianyusong/shadowrocket
-# 字段按 clash.md（Clash Core v1.19.34-clash.3，基于 mihomo 1.19.34）的说明取舍。
+# 字段按 clash.md（Clash Core v1.19.35-clash.2，基于 mihomo 1.19.35）的说明取舍。
 #
 # ============================================================
 # 这是模板，不是可直接订阅的地址。
@@ -11,9 +11,10 @@
 #
 # Clash for Apple：
 #   1. 下载本文件，在配置库的「添加配置」里选「导入文件」
-#   2. 点这份配置的 ⓘ，拉到最下面「编辑源码」，把 proxy-providers.airport.url
-#      换成你的订阅地址（保留引号）；两家机场都用时，再取消 airport-b 的注释
-#      配置大到不能编辑时那里会变成「查看源码」，就先在电脑上改好再导入
+#   2. 点这份配置的 ⓘ（Mac 单击配置），打开「代理集合 › airport › 链接」，
+#      粘贴你的 Clash 格式订阅地址并保存（不受配置大小限制）
+#   3. 只有要启用多机场（取消 airport-b / cf 注释）时，才需用「编辑源码」
+#      或先在电脑上改好再导入
 # Clash Verge 直接改本地文件即可。
 #
 # 订阅地址等同凭据：本地改过的文件存成 *.local.yaml（已在 .gitignore 排除），别提交。
@@ -99,6 +100,16 @@ sniffer:
     - "+.local"
     - "Mijia Cloud"
     - "+.push.apple.com"
+  # 纯 IP 访问内网设备时跳过嗅探读缓冲（避免服务端先发包协议白等超时）。
+  skip-dst-address:
+    - "127.0.0.0/8"
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+    - "100.64.0.0/10"
+    - "169.254.0.0/16"
+    - "fc00::/7"
+    - "fe80::/10"
 
 dns:
   enable: true
@@ -182,19 +193,18 @@ dns:
     - "+.mcdn.bilivideo.cn"
   default-nameserver: [223.5.5.5, 119.29.29.29]
   # fake-ip 加全部 IP 规则带 no-resolve 之下，只有走直连的域名才会真的在本地解析，
-  # 所以只放国内 DoH。以前还并行查 AdGuard：从大陆它几乎抢不赢，偶尔抢赢时返回的是
-  # 境外视角的 CDN 地址或被它答空，行为不确定；广告拦截交给规则集。
-  # 原先的 nameserver-policy（geosite:cn）与这组解析器完全相同，一并去掉。
+  # 所以只放国内 DoH。改用 IP 直连地址（与 default.conf 对齐），免去冷启动时先用
+  # 明文 UDP 53 解析 DoH 主机名本身；两家证书均含对应 IP SAN。
   nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
   # 解析节点域名。两家并行，免得一家出问题时所有节点都解析不了。
   proxy-server-nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
+    - https://223.5.5.5/dns-query
+    - https://1.12.12.12/dns-query
 
 proxy-providers:
-  # 机场订阅共用的三项（取消 airport-b 的注释时同样带上）：
+  # 机场订阅共用的几项（取消 airport-b / cf 的注释时同样带上）：
   #   proxy: DIRECT         订阅更新不经节点。不写时请求按规则走，落到 🐟 漏网之鱼 → 🚀，
   #                         等于用这家机场的节点去更新这家机场的订阅：节点全挂（换 IP、
   #                         到期续费后）就再也更新不了。clash.md 也提醒别依赖集合自身。
@@ -203,6 +213,12 @@ proxy-providers:
   #                         同一批排除词作第二道保险（新加的订阅忘了写这一项时靠它）。
   #   override.ip-version   连节点优先 IPv4。顶层 ipv6 为 true 之后，节点域名有 AAAA 时
   #                         内核会两个地址族一起试；多数机场的 IPv6 入口不完整，照旧走 IPv4。
+  #   health-check          测速时限放宽到 10000 毫秒（默认 5000）：按服务测速的组
+  #                         （Netflix / Disney+）经节点握手到网站，十次约有一次超过 4.5 秒，
+  #                         5 秒时节点被反复判死。组用 include-all 时组上的 timeout 不生效，
+  #                         只能写在这里，各组共用（tools/build-clash.py 的 HC_TIMEOUT）。
+  #                         lazy 默认就是 true：一段时间没有连接用到这份订阅的节点，就跳过
+  #                         这一轮测速，省电省流量。
   airport:
     type: http
     # ↓↓↓ 换成你的订阅地址（必须是 Clash / mihomo 格式）↓↓↓
@@ -217,9 +233,11 @@ proxy-providers:
       enable: true
       url: https://www.gstatic.com/generate_204
       interval: 300
+      timeout: 10000
+      lazy: true
       expected-status: 204
-  # 第二家机场（例如落云）。分组都是 include-all，加进来就会按节点名自动归组；
-  # 🇰🇷 韩国直连 / 🔒 ANYTLS 等只有它有节点，只装一家时这些组是空的（空组等同直连）。
+  # 第二家机场。分组都是 include-all，加进来就会按节点名自动归组；
+  # 没有单独分组的地区（韩国等）与协议（AnyTLS 等）经 ♻️ / 🔯 / 🔮 / 🔧 使用。
   # airport-b:
   #   type: http
   #   url: "https://第二家机场的订阅地址?flag=clash"
@@ -236,25 +254,38 @@ proxy-providers:
   #     enable: true
   #     url: https://www.gstatic.com/generate_204
   #     interval: 300
+  #     timeout: 10000
+  #     lazy: true
   #     expected-status: 204
   # 自建 CF 节点（edgetunnel 一类）作另一个来源时取消下面的注释。
   # 节点名须含独立的 CF 或 Cloudflare 才会进 ☁️ CF优选。
   # 该订阅地址含 UUID，等同密码：只写进 *.local.yaml，别提交。
-  # 不写 proxy: DIRECT：workers.dev / pages.dev 一类部署域名在大陆常被污染，
-  # 它的订阅照旧按规则经机场节点更新，不存在依赖自身的问题。
+  # proxy 写 🚀 节点选择：workers.dev / pages.dev 一类部署域名在大陆常被污染，
+  # 经机场节点更新更可靠（🚀 节点选择 不含 ☁️ CF优选，不存在依赖自身的问题）。
   # cf:
   #   type: http
   #   url: "https://你的部署域名/你的订阅路径"
   #   path: ./providers/cf.yaml
   #   interval: 3600
+  #   proxy: "🚀 节点选择"
+  #   exclude-filter: "(?i)(剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website)"
+  #   override:
+  #     ip-version: ipv4-prefer
+  #   health-check:
+  #     enable: true
+  #     url: https://www.gstatic.com/generate_204
+  #     interval: 300
+  #     timeout: 10000
+  #     lazy: true
+  #     expected-status: 204
 
 proxy-groups:
   # 🚀 节点选择 排第一个：Clash 的策略组页按这里的顺序列出。候选照抄 default.conf。
   - name: "🚀 节点选择"
     type: select
     proxies:
-      - "✅ 狮城未送中"
       - "✅ 日本未送中"
+      - "✅ 狮城未送中"
       - "✅ 香港未送中"
       - "♻️ 自动选择"
       - "🔯 故障转移"
@@ -266,16 +297,16 @@ proxy-groups:
       - "🇭🇰 香港直连"
       - "🇹🇼 台湾直连"
       - "🇬🇧 英国直连"
-      - "🇰🇷 韩国直连"
       - "☁️ CF优选"
       - "🔐 VLESS 节点"
       - "⚡ HY2 节点"
-      - "🔒 ANYTLS 节点"
       - "DIRECT"
   # 自动测速类与手动选择。filter 排除信息类伪节点与自建 CF 节点。
   # exclude-type 排掉订阅里用 type: direct / dns / reject / rematch 声明的内置出站——
   # 它们不是节点；直连伪节点延迟最低，混进 url-test 组会被选中，整组流量悄悄直连。
-  # 下面每个 include-all 的组都带这一项。测速参数与 Shadowrocket / Stash 是同一组数值。
+  # 下面每个 include-all 的组都带这一项。测速参数与 Shadowrocket / Stash 是同一组数值，
+  # 但组从订阅取节点时 interval 只是名义值：mihomo 按订阅 health-check 的间隔与时限一起测
+  # 所有组，组上的 tolerance 照样生效（见 proxy-providers 的说明）。
   - name: "♻️ 自动选择"
     type: url-test
     include-all: true
@@ -341,7 +372,7 @@ proxy-groups:
   - name: "🇺🇲 美国直连"
     type: url-test
     include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(美国|美國|美西|美东|美東|洛杉矶|圣何塞|西雅图|达拉斯|凤凰城|United ?States|(?<![A-Za-z])(US|USA|LAX|SJC)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(美国|美國|美西|美东|美東|洛杉矶|圣何塞|西雅图|达拉斯|凤凰城|United ?States|(?<![A-Za-z])(US|USA|LAX|SJC)(?![A-Za-z])|🇺🇸|🇺🇲))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -350,7 +381,7 @@ proxy-groups:
   - name: "🇯🇵 日本直连"
     type: url-test
     include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z])|🇯🇵))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -359,7 +390,7 @@ proxy-groups:
   - name: "🇸🇬 狮城直连"
     type: url-test
     include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(新加坡|狮城|獅城|Singapore|(?<![A-Za-z])(SG|SIN)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(新加坡|狮城|獅城|Singapore|(?<![A-Za-z])(SG|SIN)(?![A-Za-z])|🇸🇬))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -368,7 +399,7 @@ proxy-groups:
   - name: "🇭🇰 香港直连"
     type: url-test
     include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(香港|港岛|深港|沪港|Hong ?Kong|(?<![A-Za-z])(HK|HKG)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(香港|港岛|深港|沪港|Hong ?Kong|(?<![A-Za-z])(HK|HKG)(?![A-Za-z])|🇭🇰))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -377,7 +408,7 @@ proxy-groups:
   - name: "🇹🇼 台湾直连"
     type: url-test
     include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(台湾|台灣|台北|臺灣|Taiwan|(?<![A-Za-z])(TW|TPE)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(台湾|台灣|台北|臺灣|Taiwan|(?<![A-Za-z])(TW|TPE)(?![A-Za-z])|🇹🇼))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -386,16 +417,7 @@ proxy-groups:
   - name: "🇬🇧 英国直连"
     type: url-test
     include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(英国|英國|伦敦|倫敦|London|(?<![A-Za-z])(UK|GB|LHR)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
-    exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
-    url: https://www.gstatic.com/generate_204
-    interval: 600
-    tolerance: 200
-    expected-status: 204
-  - name: "🇰🇷 韩国直连"
-    type: url-test
-    include-all: true
-    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(韩国|韓國|首尔|首爾|Korea|(?<![A-Za-z])(KR|ICN)(?![A-Za-z])))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(英国|英國|伦敦|倫敦|London|(?<![A-Za-z])(UK|GB|LHR)(?![A-Za-z])|🇬🇧))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
     exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -410,6 +432,45 @@ proxy-groups:
     interval: 600
     tolerance: 200
     expected-status: 204
+  # 按服务本身测速（Clash 独有，见 tools/build-clash.py 的 SERVICE_CHECKS）：节点与括号前
+  # 的地区直连组相同，测速改测服务自己的地址，连不上该服务的节点被跳过。
+  # Netflix 对 HEAD 回 405，所以期望状态收 405。测速时限在 proxy-providers 的 health-check。
+  - name: "🇯🇵 日本直连 (Netflix)"
+    type: url-test
+    include-all: true
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z])|🇯🇵))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
+    url: https://www.netflix.com/
+    expected-status: "200/301/302/405"
+    interval: 600
+    tolerance: 200
+  - name: "🇯🇵 日本直连 (Disney+)"
+    type: url-test
+    include-all: true
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z])|🇯🇵))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
+    url: https://www.disneyplus.com/
+    expected-status: "200"
+    interval: 600
+    tolerance: 200
+  - name: "🇯🇵 日本直连 (Spotify)"
+    type: url-test
+    include-all: true
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(日本|東京|东京|大阪|名古屋|埼玉|Japan|(?<![A-Za-z])(JP|JPN|NRT|KIX)(?![A-Za-z])|🇯🇵))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
+    url: https://apresolve.spotify.com/
+    expected-status: "200"
+    interval: 600
+    tolerance: 200
+  - name: "🇺🇲 美国直连 (Spotify)"
+    type: url-test
+    include-all: true
+    filter: "(?i)^(?!.*(?:剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website))(?=.*(美国|美國|美西|美东|美東|洛杉矶|圣何塞|西雅图|达拉斯|凤凰城|United ?States|(?<![A-Za-z])(US|USA|LAX|SJC)(?![A-Za-z])|🇺🇸|🇺🇲))(?!.*(?<![A-Za-z])CTCU(?![A-Za-z]))(?!.*(中转|中轉|隧道|转发|轉發)).*$"
+    exclude-type: "Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
+    url: https://apresolve.spotify.com/
+    expected-status: "200"
+    interval: 600
+    tolerance: 200
   # 协议分组（Clash 独有）。mihomo 没有 include-type，只能反着排除其余全部类型。
   # 这些名字是 AdapterType.String() 的形式——group 层比较的是它，
   # 不是配置里的 type: 值，所以必须写 Shadowsocks 而不是 ss。
@@ -417,7 +478,7 @@ proxy-groups:
   - name: "🔐 VLESS 节点"
     type: url-test
     include-all: true
-    exclude-type: "Shadowsocks|ShadowsocksR|Snell|Socks5|Http|Vmess|Trojan|Hysteria|Hysteria2|WireGuard|Tuic|Ssh|Mieru|AnyTLS|Sudoku|Masque|TrustTunnel|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay|Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
+    exclude-type: "Shadowsocks|ShadowsocksR|Snell|Socks5|Http|Vmess|Trojan|Hysteria|Hysteria2|WireGuard|Tuic|Ssh|Mieru|AnyTLS|Sudoku|Masque|TrustTunnel|Naive|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay|Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     exclude-filter: "(?i)((?<![A-Za-z])CF(?![A-Za-z])|Cloudflare|剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website|官方|直连|直連|D(IR)?ECT)"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -426,16 +487,7 @@ proxy-groups:
   - name: "⚡ HY2 节点"
     type: url-test
     include-all: true
-    exclude-type: "Shadowsocks|ShadowsocksR|Snell|Socks5|Http|Vmess|Vless|Trojan|Hysteria|WireGuard|Tuic|Ssh|Mieru|AnyTLS|Sudoku|Masque|TrustTunnel|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay|Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
-    exclude-filter: "(?i)((?<![A-Za-z])CF(?![A-Za-z])|Cloudflare|剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website|官方|直连|直連|D(IR)?ECT)"
-    url: https://www.gstatic.com/generate_204
-    interval: 600
-    tolerance: 200
-    expected-status: 204
-  - name: "🔒 ANYTLS 节点"
-    type: url-test
-    include-all: true
-    exclude-type: "Shadowsocks|ShadowsocksR|Snell|Socks5|Http|Vmess|Vless|Trojan|Hysteria|Hysteria2|WireGuard|Tuic|Ssh|Mieru|Sudoku|Masque|TrustTunnel|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay|Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
+    exclude-type: "Shadowsocks|ShadowsocksR|Snell|Socks5|Http|Vmess|Vless|Trojan|Hysteria|WireGuard|Tuic|Ssh|Mieru|AnyTLS|Sudoku|Masque|TrustTunnel|Naive|ShadowQuic|OpenVPN|Tailscale|ZeroTier|EasyTier|GostRelay|Direct|Reject|RejectDrop|Compatible|Pass|PassRule|Rematch|Dns"
     exclude-filter: "(?i)((?<![A-Za-z])CF(?![A-Za-z])|Cloudflare|剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website|官方|直连|直連|D(IR)?ECT)"
     url: https://www.gstatic.com/generate_204
     interval: 600
@@ -443,17 +495,17 @@ proxy-groups:
     expected-status: 204
   # 以下 select 组的候选由 tools/build-clash.py 从 config/default.conf 照抄，
   # Shadowrocket 的 policy-select-name 在这里体现为「排第一」。
+  # 按服务测速的组插在它的地区直连组前面，地区直连组打头时它就是默认出口。
   - name: "🤖 AI 服务"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
       - "🇯🇵 日本直连"
-      - "🇸🇬 狮城直连"
+      - "🇺🇲 美国直连"
+      - "🇹🇼 台湾直连"
       - "🇬🇧 英国直连"
       - "🔧 手动选择"
       - "🔐 VLESS 节点"
       - "⚡ HY2 节点"
-      - "🔒 ANYTLS 节点"
       - "DIRECT"
   - name: "📹 YOUTUBE"
     type: select
@@ -471,18 +523,17 @@ proxy-groups:
   - name: "🎥 NETFLIX"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
-      - "🇸🇬 狮城直连"
-      - "🇭🇰 香港直连"
+      - "🇯🇵 日本直连 (Netflix)"
       - "🇯🇵 日本直连"
+      - "🇹🇼 台湾直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎬 DISNEY+"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
-      - "🇸🇬 狮城直连"
+      - "🇯🇵 日本直连 (Disney+)"
       - "🇯🇵 日本直连"
+      - "🇹🇼 台湾直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎦 HBO"
@@ -495,13 +546,17 @@ proxy-groups:
   - name: "📦 PRIMEVIDEO"
     type: select
     proxies:
-      - "🇺🇲 美国直连"
       - "🇯🇵 日本直连"
+      - "🇺🇲 美国直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎧 SPOTIFY"
     type: select
     proxies:
+      - "🇯🇵 日本直连 (Spotify)"
+      - "🇯🇵 日本直连"
+      - "🇺🇲 美国直连 (Spotify)"
+      - "🇺🇲 美国直连"
       - "🚀 节点选择"
       - "DIRECT"
   - name: "🎶 TIKTOK"
@@ -662,30 +717,163 @@ proxy-groups:
       - "DIRECT"
       - "♻️ 自动选择"
 
-# domain / ipcidr 用 MRS（mihomo 的预编译格式，tools/build-mrs.py 从 stash/ 转换）：
+# 大中型 domain / ipcidr 用 MRS（mihomo 的预编译格式，tools/build-mrs.py 从 stash/ 转换）：
 # iOS 的 Network Extension 只有约 50 MiB 可用，大型 text 规则集在设备上解析建表
 # 可能把它挤爆。
-# classical 没有 MRS 格式，而且每份只有几条到一百多条，直接内嵌（type: inline）：
-# 不必为它们各开一个远程规则集，启动与每天更新时少发同样多的请求，也不存在「拉取
-# 失败后规则静默消失」。内嵌时剔掉 mihomo 不认的 USER-AGENT（Stash 认，所以共用的
-# stash/ 源文件里还留着）。代价：这部分规则只随本文件更新，不再每天自己刷新。
+# classical（没有 MRS，内嵌时剔掉 mihomo 不认的 USER-AGENT）、局域网 direct 与
+# <= 50 条的微型 domain / ipcidr 集直接内嵌（type: inline）：启动与每天更新时少发
+# 几十个远程请求，冷启动或节点全挂时局域网直连与小集也不会静默失效。
 rule-providers:
   direct-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/direct-domain.mrs
-    path: ./ruleset/direct-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "asusrouter.com"
+      - "instant.arubanetworks.com"
+      - "local.adguard.org"
+      - "localhost.weixin.qq.com"
+      - "localhost.work.weixin.qq.com"
+      - "oasisauth.h3c.com"
+      - "router.asus.com"
+      - "setmeup.arubanetworks.com"
+      - "www.asusrouter.com"
+      - "+.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa"
+      - "+.10.in-addr.arpa"
+      - "+.100.100.in-addr.arpa"
+      - "+.100.51.198.in-addr.arpa"
+      - "+.101.100.in-addr.arpa"
+      - "+.102.100.in-addr.arpa"
+      - "+.103.100.in-addr.arpa"
+      - "+.104.100.in-addr.arpa"
+      - "+.105.100.in-addr.arpa"
+      - "+.106.100.in-addr.arpa"
+      - "+.107.100.in-addr.arpa"
+      - "+.108.100.in-addr.arpa"
+      - "+.109.100.in-addr.arpa"
+      - "+.110.100.in-addr.arpa"
+      - "+.111.100.in-addr.arpa"
+      - "+.112.100.in-addr.arpa"
+      - "+.113.0.203.in-addr.arpa"
+      - "+.113.100.in-addr.arpa"
+      - "+.114.100.in-addr.arpa"
+      - "+.115.100.in-addr.arpa"
+      - "+.116.100.in-addr.arpa"
+      - "+.117.100.in-addr.arpa"
+      - "+.118.100.in-addr.arpa"
+      - "+.119.100.in-addr.arpa"
+      - "+.120.100.in-addr.arpa"
+      - "+.121.100.in-addr.arpa"
+      - "+.122.100.in-addr.arpa"
+      - "+.123.100.in-addr.arpa"
+      - "+.124.100.in-addr.arpa"
+      - "+.125.100.in-addr.arpa"
+      - "+.126.100.in-addr.arpa"
+      - "+.127.100.in-addr.arpa"
+      - "+.127.in-addr.arpa"
+      - "+.16.172.in-addr.arpa"
+      - "+.168.192.in-addr.arpa"
+      - "+.17.172.in-addr.arpa"
+      - "+.18.172.in-addr.arpa"
+      - "+.19.172.in-addr.arpa"
+      - "+.2.0.192.in-addr.arpa"
+      - "+.20.172.in-addr.arpa"
+      - "+.21.172.in-addr.arpa"
+      - "+.22.172.in-addr.arpa"
+      - "+.23.172.in-addr.arpa"
+      - "+.24.172.in-addr.arpa"
+      - "+.25.172.in-addr.arpa"
+      - "+.254.169.in-addr.arpa"
+      - "+.255.255.255.255.in-addr.arpa"
+      - "+.26.172.in-addr.arpa"
+      - "+.27.172.in-addr.arpa"
+      - "+.28.172.in-addr.arpa"
+      - "+.29.172.in-addr.arpa"
+      - "+.30.172.in-addr.arpa"
+      - "+.31.172.in-addr.arpa"
+      - "+.64.100.in-addr.arpa"
+      - "+.65.100.in-addr.arpa"
+      - "+.66.100.in-addr.arpa"
+      - "+.67.100.in-addr.arpa"
+      - "+.68.100.in-addr.arpa"
+      - "+.69.100.in-addr.arpa"
+      - "+.70.100.in-addr.arpa"
+      - "+.71.100.in-addr.arpa"
+      - "+.72.100.in-addr.arpa"
+      - "+.73.100.in-addr.arpa"
+      - "+.74.100.in-addr.arpa"
+      - "+.75.100.in-addr.arpa"
+      - "+.76.100.in-addr.arpa"
+      - "+.77.100.in-addr.arpa"
+      - "+.78.100.in-addr.arpa"
+      - "+.79.100.in-addr.arpa"
+      - "+.8.b.d.0.1.0.0.2.ip6.arpa"
+      - "+.8.e.f.ip6.arpa"
+      - "+.80.100.in-addr.arpa"
+      - "+.81.100.in-addr.arpa"
+      - "+.82.100.in-addr.arpa"
+      - "+.83.100.in-addr.arpa"
+      - "+.84.100.in-addr.arpa"
+      - "+.85.100.in-addr.arpa"
+      - "+.86.100.in-addr.arpa"
+      - "+.87.100.in-addr.arpa"
+      - "+.88.100.in-addr.arpa"
+      - "+.89.100.in-addr.arpa"
+      - "+.9.e.f.ip6.arpa"
+      - "+.90.100.in-addr.arpa"
+      - "+.91.100.in-addr.arpa"
+      - "+.92.100.in-addr.arpa"
+      - "+.93.100.in-addr.arpa"
+      - "+.94.100.in-addr.arpa"
+      - "+.95.100.in-addr.arpa"
+      - "+.96.100.in-addr.arpa"
+      - "+.97.100.in-addr.arpa"
+      - "+.98.100.in-addr.arpa"
+      - "+.99.100.in-addr.arpa"
+      - "+.a.e.f.ip6.arpa"
+      - "+.acl4.ssr"
+      - "+.b.e.f.ip6.arpa"
+      - "+.d.f.ip6.arpa"
+      - "+.hiwifi.com"
+      - "+.home.arpa"
+      - "+.kis.v2.scr.kaspersky-labs.com"
+      - "+.leike.cc"
+      - "+.localhost.ptlogin2.qq.com"
+      - "+.localhost.sec.qq.com"
+      - "+.my.router"
+      - "+.p.to"
+      - "+.peiluyou.com"
+      - "+.phicomm.me"
+      - "+.plex.direct"
+      - "+.router.ctc"
+      - "+.routerlogin.com"
+      - "+.tendawifi.com"
+      - "+.tplinkwifi.net"
+      - "+.tplogin.cn"
+      - "+.ts.net"
+      - "+.wifi.cmcc"
+      - "+.zte.home"
   direct-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/direct-ipcidr.mrs
-    path: ./ruleset/direct-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "0.0.0.0/8"
+      - "10.0.0.0/8"
+      - "100.64.0.0/10"
+      - "127.0.0.0/8"
+      - "169.254.0.0/16"
+      - "172.16.0.0/12"
+      - "192.0.0.0/24"
+      - "192.0.2.0/24"
+      - "192.168.0.0/16"
+      - "192.88.99.0/24"
+      - "198.18.0.0/15"
+      - "198.51.100.0/24"
+      - "203.0.113.0/24"
+      - "224.0.0.0/3"
+      - "::/127"
+      - "fc00::/7"
+      - "fe80::/10"
+      - "ff00::/8"
   reject-ads-domain:
     type: http
     behavior: domain
@@ -765,13 +953,20 @@ rule-providers:
       - "DOMAIN,cdn-1rtb.caiyunapp.com"
       - "DOMAIN,goblin.hupu.com"
   reject-privacy-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/reject-privacy-ipcidr.mrs
-    path: ./ruleset/reject-privacy-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "0.0.0.1/32"
+      - "109.123.233.251/32"
+      - "157.148.47.204/32"
+      - "185.193.38.148/32"
+      - "219.143.187.136/32"
+      - "34.215.155.61/32"
+      - "35.194.26.233/32"
+      - "35.239.57.233/32"
+      - "44.228.85.26/32"
+      - "45.32.105.134/32"
+      - "77.162.125.199/32"
   reject-privacy-classical:
     type: inline
     behavior: classical
@@ -794,13 +989,22 @@ rule-providers:
     interval: 86400
     proxy: 🚀 节点选择
   apple-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/apple-ipcidr.mrs
-    path: ./ruleset/apple-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "139.178.128.0/18"
+      - "144.178.0.0/19"
+      - "144.178.36.0/22"
+      - "144.178.48.0/20"
+      - "17.0.0.0/8"
+      - "192.35.50.0/24"
+      - "198.183.17.0/24"
+      - "205.180.175.0/24"
+      - "63.92.224.0/19"
+      - "65.199.22.0/23"
+      - "2403:300::/32"
+      - "2620:149::/32"
+      - "2a01:b740::/32"
   apple-classical:
     type: inline
     behavior: classical
@@ -828,13 +1032,25 @@ rule-providers:
       - "DOMAIN-KEYWORD,testflight"
       - "DOMAIN-KEYWORD,icloud.com.akadns.net"
   apple-media-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/apple-media-domain.mrs
-    path: ./ruleset/apple-media-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "aod-ssl.itunes.apple.com"
+      - "aod.itunes.apple.com"
+      - "audio-ssl.itunes.apple.com"
+      - "audio.itunes.apple.com"
+      - "mvod.itunes.apple.com"
+      - "streamingaudio.itunes.apple.com"
+      - "+.applemusic.com"
+      - "+.blobstore.apple.com"
+      - "+.music.apple.com"
+      - "hls-amt.itunes.apple.com"
+      - "hls.itunes.apple.com"
+      - "np-edge.itunes.apple.com"
+      - "play-edge.itunes.apple.com"
+      - "tv.applemusic.com"
+      - "uts-api.itunes.apple.com"
+      - "+.tv.apple.com"
   media-cn-domain:
     type: http
     behavior: domain
@@ -866,26 +1082,54 @@ rule-providers:
     interval: 86400
     proxy: 🚀 节点选择
   youtube-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/youtube-ipcidr.mrs
-    path: ./ruleset/youtube-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "172.110.32.0/21"
+      - "216.73.80.0/20"
+      - "2620:120:e000::/40"
   youtube-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,youtube"
   netflix-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/netflix-domain.mrs
-    path: ./ruleset/netflix-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "e13252.dscg.akamaiedge.net"
+      - "h-netflix.online-metrix.net"
+      - "netflix.com.edgesuite.net"
+      - "+.cookielaw.org"
+      - "+.fast.com"
+      - "+.flxvpn.net"
+      - "+.netflix.ca"
+      - "+.netflix.com"
+      - "+.netflix.com.au"
+      - "+.netflix.com.edgesuite.net"
+      - "+.netflix.net"
+      - "+.netflixdnstest0.com"
+      - "+.netflixdnstest1.com"
+      - "+.netflixdnstest10.com"
+      - "+.netflixdnstest2.com"
+      - "+.netflixdnstest3.com"
+      - "+.netflixdnstest4.com"
+      - "+.netflixdnstest5.com"
+      - "+.netflixdnstest6.com"
+      - "+.netflixdnstest7.com"
+      - "+.netflixdnstest8.com"
+      - "+.netflixdnstest9.com"
+      - "+.netflixinvestor.com"
+      - "+.netflixstudios.com"
+      - "+.netflixtechblog.com"
+      - "+.nflxext.com"
+      - "+.nflximg.com"
+      - "+.nflximg.net"
+      - "+.nflxsearch.net"
+      - "+.nflxso.net"
+      - "+.nflxvideo.net"
+      - "+.onetrust.com"
+      - "+.us-west-2.amazonaws.com"
   netflix-ipcidr:
     type: http
     behavior: ipcidr
@@ -911,97 +1155,244 @@ rule-providers:
     interval: 86400
     proxy: 🚀 节点选择
   hbo-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/hbo-domain.mrs
-    path: ./ruleset/hbo-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.bcbolthboa-a.akamaihd.net"
+      - "+.cf-images.ap-southeast-1.prod.boltdns.net"
+      - "+.cinemax.com"
+      - "+.dai3fd1oh325y.cloudfront.net"
+      - "+.execute-api.ap-southeast-1.amazonaws.com"
+      - "+.forthethrone.com"
+      - "+.hbo.com"
+      - "+.hbo.com.c.footprint.net"
+      - "+.hbo.com.edgesuite.net"
+      - "+.hbo.map.fastly.net"
+      - "+.hboasia.com"
+      - "+.hboasia1-i.akamaihd.net"
+      - "+.hboasia2-i.akamaihd.net"
+      - "+.hboasia3-i.akamaihd.net"
+      - "+.hboasia4-i.akamaihd.net"
+      - "+.hboasia5-i.akamaihd.net"
+      - "+.hboasialive.akamaized.net"
+      - "+.hbogeo.cust.footprint.net"
+      - "+.hbogo.co.th"
+      - "+.hbogo.com"
+      - "+.hbogo.eu"
+      - "+.hbogoasia.com"
+      - "+.hbogoasia.hk"
+      - "+.hbogoasia.id"
+      - "+.hbogoasia.ph"
+      - "+.hbogoasia.sg"
+      - "+.hbogoasia.tw"
+      - "+.hbogoprod-vod.akamaized.net"
+      - "+.hbolb.onwardsmg.com"
+      - "+.hbomax.com"
+      - "+.hbomaxcdn.com"
+      - "+.hbomaxdash.s.llnwi.net"
+      - "+.hbonow.com"
+      - "+.hbounify-prod.evergent.com"
+      - "+.manifest.prod.boltdns.net"
+      - "+.max.com"
+      - "+.maxgo.com"
+      - "+.now-ashare.com"
+      - "+.now-tv.com"
+      - "+.now.com"
+      - "+.now.com.hk"
+      - "+.nowe.com"
+      - "+.nowe.hk"
+      - "+.players.brightcove.net"
+      - "+.warnermediacdn.com"
   primevideo-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/primevideo-domain.mrs
-    path: ./ruleset/primevideo-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "atv-ps.amazon.com"
+      - "avodmp4s3ww-a.akamaihd.net"
+      - "d1v5ir2lpwr8os.cloudfront.net"
+      - "d22qjgkvxw22r6.cloudfront.net"
+      - "d25xi40x97liuc.cloudfront.net"
+      - "d27xxe7juh1us6.cloudfront.net"
+      - "dmqdd6hw24ucf.cloudfront.net"
+      - "fls-na.amazon.com"
+      - "www.amazon.com"
+      - "+.aiv-cdn.net"
+      - "+.aiv-delivery.net"
+      - "+.amazonvideo.com"
+      - "+.media-amazon.com"
+      - "+.primevideo.com"
+      - "+.pv-cdn.net"
   primevideo-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,avoddashs"
   spotify-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/spotify-domain.mrs
-    path: ./ruleset/spotify-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "audio4-ak-spotify-com.akamaized.net"
+      - "cdn-spotify-experiments.conductrics.com"
+      - "heads-ak-spotify-com.akamaized.net"
+      - "spotify.com.edgesuite.net"
+      - "spotify.map.fastly.net"
+      - "spotify.map.fastlylb.net"
+      - "+.audio-ak-spotify-com.akamaized.net"
+      - "+.byspotify.com"
+      - "+.heads4-ak-spotify-com.akamaized.net"
+      - "+.pscdn.co"
+      - "+.scdn.co"
+      - "+.spoti.fi"
+      - "+.spotify-com.akamaized.net"
+      - "+.spotify-everywhere.com"
+      - "+.spotify.app.link"
+      - "+.spotify.com"
+      - "+.spotify.design"
+      - "+.spotifycdn.com"
+      - "+.spotifycdn.net"
+      - "+.spotifycharts.com"
+      - "+.spotifycodes.com"
+      - "+.spotifyforbrands.com"
+      - "+.spotifyjobs.com"
+      - "+.spotifynewsroom.jp"
+      - "+.spotilocal.com"
+      - "+.tospotify.com"
   spotify-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/spotify-ipcidr.mrs
-    path: ./ruleset/spotify-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "104.154.127.126/32"
+      - "35.186.224.47/32"
   spotify-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,spotify"
   bahamut-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/bahamut-domain.mrs
-    path: ./ruleset/bahamut-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "bahamut.akamaized.net"
+      - "+.bahamut.com.tw"
+      - "+.gamer.com.tw"
+      - "+.hinet.net"
+      - "+.viblast.com"
   abematv-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/abematv-domain.mrs
-    path: ./ruleset/abematv-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.abema-tv.com"
+      - "+.abema.io"
+      - "+.abema.tv"
+      - "+.abematv.akamaized.net"
+      - "+.adx.promo"
+      - "+.ameba.jp"
+      - "+.amebame.com"
+      - "+.amebaownd.com"
+      - "+.amebaowndme.com"
+      - "+.ameblo.jp"
+      - "+.bucketeer.jp"
+      - "+.d1otoma47x30pg.cloudfront.net"
+      - "+.d2wy8f7a9ursnm.cloudfront.net"
+      - "+.dokusho-ojikan.jp"
+      - "+.ds-linear-abematv.akamaized.net"
+      - "+.ds-vod-abematv.akamaized.net"
+      - "+.hayabusa.dev"
+      - "+.hayabusa.io"
+      - "+.hayabusa.media"
+      - "+.linear-abematv.akamaized.net"
+      - "+.vod-abematv.akamaized.net"
+      - "+.winticket.jp"
   abematv-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,abematv.akamaized.net"
   twitch-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/twitch-domain.mrs
-    path: ./ruleset/twitch-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.ext-twitch.tv"
+      - "+.jtvnw.net"
+      - "+.live-video.net"
+      - "+.ttvnw.net"
+      - "+.twitch-ext.rootonline.de"
+      - "+.twitch.tv"
+      - "+.twitchcdn.net"
+      - "+.twitchsvc.net"
   twitch-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/twitch-ipcidr.mrs
-    path: ./ruleset/twitch-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "103.53.48.0/23"
+      - "185.42.204.0/22"
+      - "192.108.239.0/24"
+      - "192.16.64.0/21"
+      - "199.9.248.0/21"
+      - "23.160.0.0/24"
+      - "2402:2a80::/32"
+      - "45.113.128.0/22"
+      - "52.223.192.0/20"
+      - "52.223.208.0/21"
+      - "52.223.224.0/19"
+      - "99.181.64.0/18"
   twitch-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,ttvnw"
   emby-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/emby-domain.mrs
-    path: ./ruleset/emby-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "emby.enjoyit.eu.org"
+      - "emby.lcloud.wiki"
+      - "notnetflix.cos.cat"
+      - "+.123456.al"
+      - "+.285286.xyz"
+      - "+.agahk1.jmsooo.com"
+      - "+.agajp1.jmsooo.com"
+      - "+.agasg1.jmsooo.com"
+      - "+.aws.jmsooo.com"
+      - "+.cf1.jmsooo.com"
+      - "+.cristiamo.xyz"
+      - "+.emby.cjpc.cc"
+      - "+.emby.cjpc.tv"
+      - "+.emby.cjpc.xyz"
+      - "+.emby.cristiamo.top"
+      - "+.emby.flowercloud.yt"
+      - "+.emby.immtel.com"
+      - "+.emby.maying.club"
+      - "+.emby.mcwy.me"
+      - "+.emby.mdss.cloud"
+      - "+.emby.neko.edu.rs"
+      - "+.emby.nexitally.com"
+      - "+.emby.nyancat.net"
+      - "+.emby.ok.edu.hk"
+      - "+.emby.paoche.ooo"
+      - "+.emby.prprcloud.com"
+      - "+.emby.wtf"
+      - "+.emby.xeton.dev"
+      - "+.emby.ytoo.li"
+      - "+.embymv.tk"
+      - "+.embyplus.org"
+      - "+.embyserver.ga"
+      - "+.hinet.jmsooo.com"
+      - "+.imetyou.top"
+      - "+.jellyfin.asia"
+      - "+.jellyfin.xeton.dev"
+      - "+.line.emby.men"
+      - "+.mickeycloud.com"
+      - "+.movie.xeton.dev"
+      - "+.ntt1.jmsooo.com"
+      - "+.ohhhh.org"
+      - "+.peachmv.me"
+      - "+.pilipiliultra.com"
+      - "+.plusmedia.site"
+      - "+.poloemby.xyz"
+      - "+.pornemby.club"
+      - "+.servers.xeton.dev"
+      - "+.xmsl.org"
   emby-classical:
     type: inline
     behavior: classical
@@ -1010,26 +1401,25 @@ rule-providers:
       - "DOMAIN-KEYWORD,jmsooo"
       - "DOMAIN-KEYWORD,odysseyplus"
   pikpak-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/pikpak-domain.mrs
-    path: ./ruleset/pikpak-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.dlandroid.rcv.sandai.net"
+      - "+.hub5idx.v6.shub.sandai.net"
+      - "+.hub5pn.wap.sandai.net"
+      - "+.hub5pnc.sandai.net"
+      - "+.hub5pr.v6.phub.sandai.net"
+      - "+.hubciddata.sandai.net"
   pikpak-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,mypikpak"
   media-global-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/media-global-domain.mrs
-    path: ./ruleset/media-global-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.bilibili.tv"
   media-global-ipcidr:
     type: http
     behavior: ipcidr
@@ -1066,13 +1456,11 @@ rule-providers:
     interval: 86400
     proxy: 🚀 节点选择
   ai-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/ai-ipcidr.mrs
-    path: ./ruleset/ai-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "24.199.123.28/32"
+      - "64.23.132.171/32"
   ai-classical:
     type: inline
     behavior: classical
@@ -1088,21 +1476,47 @@ rule-providers:
       - "DOMAIN-KEYWORD,openai"
       - "DOMAIN-KEYWORD,openaicom-api"
   telegram-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/telegram-domain.mrs
-    path: ./ruleset/telegram-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "api.imem.app"
+      - "api.swiftgram.app"
+      - "+.cdn-telegram.org"
+      - "+.comments.app"
+      - "+.contest.com"
+      - "+.graph.org"
+      - "+.legra.ph"
+      - "+.mbrx.app"
+      - "+.quiz.directory"
+      - "+.stel.com"
+      - "+.t.me"
+      - "+.tdesktop.com"
+      - "+.telega.one"
+      - "+.telegra.ph"
+      - "+.telegram-cdn.org"
+      - "+.telegram.dog"
+      - "+.telegram.me"
+      - "+.telegram.org"
+      - "+.telegram.space"
+      - "+.telegramdownload.com"
+      - "+.telesco.pe"
+      - "+.tg.dev"
+      - "+.tx.me"
+      - "+.usercontent.dev"
   telegram-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/telegram-ipcidr.mrs
-    path: ./ruleset/telegram-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "109.239.140.0/24"
+      - "139.59.210.98/32"
+      - "149.154.160.0/20"
+      - "196.55.216.167/32"
+      - "2001:67c:4e8::/48"
+      - "2001:b28:f23c::/47"
+      - "2001:b28:f23f::/48"
+      - "2a0a:f280::/29"
+      - "5.28.192.0/18"
+      - "91.108.0.0/16"
   telegram-classical:
     type: inline
     behavior: classical
@@ -1114,21 +1528,42 @@ rule-providers:
       - "IP-ASN,62014,no-resolve"
       - "IP-ASN,62041,no-resolve"
   twitter-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/twitter-domain.mrs
-    path: ./ruleset/twitter-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.cms-twdigitalassets.com"
+      - "+.periscope.tv"
+      - "+.pscp.tv"
+      - "+.t.co"
+      - "+.tweetdeck.com"
+      - "+.twimg.co"
+      - "+.twimg.com"
+      - "+.twimg.org"
+      - "+.twitpic.com"
+      - "+.twitter.biz"
+      - "+.twitter.com"
+      - "+.twitter.jp"
+      - "+.twittercommunity.com"
+      - "+.twitterflightschool.com"
+      - "+.twitterinc.com"
+      - "+.twitteroauth.com"
+      - "+.twitterstat.us"
+      - "+.twtrdns.net"
+      - "+.twttr.com"
+      - "+.twttr.net"
+      - "+.twvid.com"
+      - "+.vine.co"
+      - "+.x.com"
   twitter-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/twitter-ipcidr.mrs
-    path: ./ruleset/twitter-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "192.133.76.0/22"
+      - "199.59.148.0/22"
+      - "199.96.56.0/21"
+      - "202.160.128.0/22"
+      - "209.237.192.0/19"
+      - "69.195.160.0/19"
   twitter-classical:
     type: inline
     behavior: classical
@@ -1143,13 +1578,32 @@ rule-providers:
     interval: 86400
     proxy: 🚀 节点选择
   meta-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/meta-ipcidr.mrs
-    path: ./ruleset/meta-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "108.168.176.192/26"
+      - "108.168.177.0/27"
+      - "108.168.180.96/27"
+      - "108.168.254.65/32"
+      - "108.168.255.224/32"
+      - "108.168.255.227/32"
+      - "108.177.8.0/21"
+      - "119.235.224.0/24"
+      - "119.235.232.0/24"
+      - "119.235.236.0/23"
+      - "129.134.0.0/17"
+      - "157.240.0.0/17"
+      - "169.45.248.118/32"
+      - "173.252.64.0/18"
+      - "3.123.36.126/32"
+      - "31.13.64.0/18"
+      - "35.157.215.84/32"
+      - "35.157.217.255/32"
+      - "52.58.209.134/32"
+      - "54.162.243.80/32"
+      - "54.173.34.141/32"
+      - "54.235.23.242/32"
+      - "54.93.124.31/32"
   meta-classical:
     type: inline
     behavior: classical
@@ -1159,29 +1613,69 @@ rule-providers:
       - "IP-ASN,32934,no-resolve"
       - "DOMAIN-KEYWORD,instagram"
   discord-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/discord-domain.mrs
-    path: ./ruleset/discord-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.airhorn.solutions"
+      - "+.airhornbot.com"
+      - "+.bigbeans.solutions"
+      - "+.dis.gd"
+      - "+.discord-activities.com"
+      - "+.discord-attachments-uploads-prd.storage.googleapis.com"
+      - "+.discord.co"
+      - "+.discord.com"
+      - "+.discord.design"
+      - "+.discord.dev"
+      - "+.discord.gg"
+      - "+.discord.gift"
+      - "+.discord.gifts"
+      - "+.discord.media"
+      - "+.discord.new"
+      - "+.discord.store"
+      - "+.discord.tools"
+      - "+.discordactivities.com"
+      - "+.discordapp.com"
+      - "+.discordapp.io"
+      - "+.discordapp.net"
+      - "+.discordapp.page.link"
+      - "+.discordcdn.com"
+      - "+.discordmerch.com"
+      - "+.discordpartygames.com"
+      - "+.discordsays.com"
+      - "+.discordstatus.com"
+      - "+.hammerandchisel.ssl.zendesk.com"
+      - "+.watchanimeattheoffice.com"
   line-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/line-domain.mrs
-    path: ./ruleset/line-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.lin.ee"
+      - "+.line-apps.com"
+      - "+.line-cdn.net"
+      - "+.line-scdn.net"
+      - "+.line.me"
+      - "+.linecorp.com"
+      - "+.naver.jp"
+      - "+.nhncorp.jp"
   line-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/line-ipcidr.mrs
-    path: ./ruleset/line-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "103.2.28.0/22"
+      - "119.235.224.0/21"
+      - "119.235.232.0/23"
+      - "119.235.235.0/24"
+      - "125.209.208.0/20"
+      - "125.209.252.103/32"
+      - "125.209.252.208/32"
+      - "125.6.146.0/24"
+      - "125.6.149.0/24"
+      - "125.6.190.0/24"
+      - "147.92.128.0/17"
+      - "203.104.103.0/24"
+      - "203.104.128.0/19"
+      - "203.174.66.64/26"
+      - "203.174.77.0/24"
   payment-domain:
     type: http
     behavior: domain
@@ -1197,26 +1691,55 @@ rule-providers:
       - "DOMAIN-KEYWORD,paypal"
       - "DOMAIN-KEYWORD,stripe"
   github-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/github-domain.mrs
-    path: ./ruleset/github-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.atom.io"
+      - "+.dependabot.com"
+      - "+.ghcr.io"
+      - "+.git.io"
+      - "+.github-atom-io-herokuapp-com.freetls.fastly.net"
+      - "+.github-avatars.oss-cn-hongkong.aliyuncs.com"
+      - "+.github-cloud.s3.amazonaws.com"
+      - "+.github.blog"
+      - "+.github.com"
+      - "+.github.community"
+      - "+.github.dev"
+      - "+.github.io"
+      - "+.githubapp.com"
+      - "+.githubassets.com"
+      - "+.githubhackathon.com"
+      - "+.githubnext.com"
+      - "+.githubpreview.dev"
+      - "+.githubstatus.com"
+      - "+.githubuniverse.com"
+      - "+.githubusercontent.com"
+      - "+.myoctocat.com"
+      - "+.npm.community"
+      - "+.npmjs.com"
+      - "+.npmjs.org"
+      - "+.opensource.guide"
+      - "+.rawgit.com"
+      - "+.rawgithub.com"
+      - "+.repo.new"
+      - "+.thegithubshop.com"
   github-classical:
     type: inline
     behavior: classical
     payload:
       - "DOMAIN-KEYWORD,github"
   bing-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/bing-domain.mrs
-    path: ./ruleset/bing-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.bing.com"
+      - "+.bing.com.cn"
+      - "+.bing.net"
+      - "+.bingagencyawards.com"
+      - "+.bingapistatistics.com"
+      - "+.bingsandbox.com"
+      - "+.bingvisualsearch.com"
+      - "+.bingworld.com"
   microsoft-domain:
     type: http
     behavior: domain
@@ -1242,13 +1765,37 @@ rule-providers:
     interval: 86400
     proxy: 🚀 节点选择
   google-ipcidr:
-    type: http
+    type: inline
     behavior: ipcidr
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/google-ipcidr.mrs
-    path: ./ruleset/google-ipcidr.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "108.177.125.188/32"
+      - "142.250.10.188/32"
+      - "142.250.31.188/32"
+      - "142.250.4.188/32"
+      - "142.250.96.188/32"
+      - "172.217.194.188/32"
+      - "172.217.218.188/32"
+      - "172.217.219.188/32"
+      - "172.253.122.188/32"
+      - "172.253.63.188/32"
+      - "173.194.175.188/32"
+      - "173.194.218.188/32"
+      - "209.85.233.188/32"
+      - "64.233.177.188/32"
+      - "64.233.186.188/32"
+      - "64.233.187.188/32"
+      - "64.233.188.188/32"
+      - "64.233.189.188/32"
+      - "74.125.127.188/32"
+      - "74.125.137.188/32"
+      - "74.125.203.188/32"
+      - "74.125.204.188/32"
+      - "74.125.206.188/32"
+      - "74.125.23.188/32"
+      - "74.125.24.188/32"
+      - "74.125.28.188/32"
+      - "173.194.0.0/16"
+      - "74.125.0.0/16"
   google-classical:
     type: inline
     behavior: classical
@@ -1262,13 +1809,40 @@ rule-providers:
       - "DOMAIN-KEYWORD,developerprofiles"
       - "DOMAIN-KEYWORD,generativelanguage"
   tiktok-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/tiktok-domain.mrs
-    path: ./ruleset/tiktok-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "lf16-effectcdn.byteeffecttos-g.com"
+      - "lf16-pkgcdn.pitaya-clientai.com"
+      - "p16-tiktokcdn-com.akamaized.net"
+      - "trae-api-sg.mchost.guru"
+      - "+.bytedapm.com"
+      - "+.bytegecko-i18n.com"
+      - "+.byteintlapi.com"
+      - "+.byteoversea.com"
+      - "+.capcut.com"
+      - "+.capcutapi.com"
+      - "+.capcutapi.us"
+      - "+.capcutstatic.com"
+      - "+.ibytedtos.com"
+      - "+.ibyteimg.com"
+      - "+.ipstatp.com"
+      - "+.isnssdk.com"
+      - "+.marscode.com"
+      - "+.muscdn.com"
+      - "+.musical.ly"
+      - "+.sgpstatp.com"
+      - "+.tik-tokapi.com"
+      - "+.tiktok.com"
+      - "+.tiktokcdn-us.com"
+      - "+.tiktokcdn.com"
+      - "+.tiktokd.net"
+      - "+.tiktokd.org"
+      - "+.tiktokmusic.app"
+      - "+.tiktokv.com"
+      - "+.tiktokv.us"
+      - "+.trae.ai"
+      - "+.ttwebview.com"
   tiktok-classical:
     type: inline
     behavior: classical
@@ -1276,13 +1850,33 @@ rule-providers:
       - "DOMAIN-KEYWORD,musical.ly"
       - "DOMAIN-KEYWORD,tiktok"
   direct-global-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/direct-global-domain.mrs
-    path: ./ruleset/direct-global-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "csgo.wmsj.cn"
+      - "dl.steam.clngaa.com"
+      - "dl.steam.ksyna.com"
+      - "dota2.wmsj.cn"
+      - "st.dl.bscstorage.net"
+      - "st.dl.eccdnx.com"
+      - "st.dl.pinyuncloud.com"
+      - "steampipe.steamcontent.tnkjmec.com"
+      - "steampowered.com.8686c.com"
+      - "steamstatic.com.8686c.com"
+      - "wmsjsteam.com"
+      - "xz.pphimalayanrt.com"
+      - "+.cm.steampowered.com"
+      - "+.steamchina.com"
+      - "+.steamcontent.com"
+      - "+.steamserver.net"
+      - "+.steamusercontent.com"
+      - "+.ooklaserver.net"
+      - "+.speed.cloudflare.com"
+      - "+.speed.dler.io"
+      - "+.speedtest.co"
+      - "+.speedtest.net"
+      - "+.speedtestcustom.com"
+      - "+.qbittorrent.org"
   direct-global-classical:
     type: inline
     behavior: classical
