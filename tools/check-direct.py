@@ -67,7 +67,10 @@ ADAPTER = {'ss': 'Shadowsocks', 'ssr': 'ShadowsocksR', 'socks5': 'Socks5',
            'http': 'Http', 'vmess': 'Vmess', 'vless': 'Vless', 'trojan': 'Trojan',
            'hysteria': 'Hysteria', 'hysteria2': 'Hysteria2', 'wireguard': 'WireGuard',
            'tuic': 'Tuic', 'ssh': 'Ssh', 'mieru': 'Mieru', 'anytls': 'AnyTLS',
-           'snell': 'Snell'}
+           'snell': 'Snell', 'sudoku': 'Sudoku', 'masque': 'Masque',
+           'trusttunnel': 'TrustTunnel', 'naive': 'Naive', 'shadowquic': 'ShadowQuic',
+           'openvpn': 'OpenVPN', 'tailscale': 'Tailscale', 'zerotier': 'ZeroTier',
+           'easytier': 'EasyTier', 'gost-relay': 'GostRelay'}
 
 
 def is_relay(p):

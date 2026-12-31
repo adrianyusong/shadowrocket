@@ -71,12 +71,12 @@ PLATFORMS = ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64', 'wind
 
 # 官方发布页为每个资产列出的 SHA-256。
 PINS = {
-    'v1.19.34': {
-        'darwin-amd64': '089b033be801ff365b6558851115238b443b237433aa0841bc3fa41ad75a3927',
-        'darwin-arm64': '1a7a20eca63fbbaec90137717465bfde488d0db2a3a79b8fadebf9b2545b6e4c',
-        'linux-amd64': '223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc',
-        'linux-arm64': 'daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f',
-        'windows-amd64': 'f6b855de8722781caea62686f0301f89625fc558d48c1103ffdd98dad7f7f488',
+    'v1.19.35': {
+        'darwin-amd64': 'ead02f9ad65da4d19419a28010c5b08196af80a7861bf947a8eb58682879c0b1',
+        'darwin-arm64': '82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7',
+        'linux-amd64': '1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a',
+        'linux-arm64': 'c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94',
+        'windows-amd64': '802bfedf75c9ae55dbf8140941467dffb38750e802a2332dc3f6ad66fc436a18',
     },
 }
 

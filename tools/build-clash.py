@@ -18,6 +18,7 @@ domain / ipcidr 规则集引用 mrs/ 下的 MRS（tools/build-mrs.py 从 stash/ 
   * 只含 USER-AGENT 的 classical 集不引用（内核一条都不认，见 classical_payload）。
 
 协议分组在这里是可行的（Stash 上不行）——见 PROTOCOLS 处的注释。
+按服务本身测速的分组（Netflix / Disney+ / Spotify）也只有这份有——见 SERVICE_CHECKS。
 """
 import importlib.util
 import io
@@ -44,6 +45,23 @@ TEST_URL = bs.TEST_URL
 # TEST_URL 是 generate_204，正常出口必定回 204。
 EXPECTED_STATUS = '204'
 
+# 局域网与保留网段绝不能依赖远程代理拉取（冷启动、节点全挂或 tvOS 清缓存时会掉进兜底走代理）。
+ALWAYS_INLINE_SLUGS = ('direct',)
+# 条数不超过此阈值的微型 domain / ipcidr 集直接内嵌（type: inline），省去为几条规则各开一个远程请求。
+INLINE_MAX_RULES = 50
+
+# 嗅探跳过私网与保留网段：纯 IP 访问内网设备时无需等待嗅探读缓冲。
+SNIFFER_SKIP_DST = (
+    '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16',
+    '100.64.0.0/10', '169.254.0.0/16', 'fc00::/7', 'fe80::/10',
+)
+
+# IP 直连的国内 DoH，免去用明文 UDP 53 解析 DoH 主机名本身（与 default.conf 对齐）。
+DOH_SERVERS = (
+    'https://223.5.5.5/dns-query',
+    'https://1.12.12.12/dns-query',
+)
+
 # mihomo 的全部节点协议（constant/adapters.go 的 AdapterType.String()）。
 # 注意大小写形式：group 层的 exclude-type 比较的是 p.Type().String()，
 # 不是配置里的 type: 值。EqualFold 让 hysteria2/Hysteria2 能对上，
@@ -54,13 +72,14 @@ EXPECTED_STATUS = '204'
 # 首次写这份清单时一口气漏了 8 个（Sudoku / Masque / TrustTunnel /
 # ShadowQuic / OpenVPN / Tailscale / ZeroTier / GostRelay），是 Shadowrocket
 # 2.2.92 加入 Sudoku 才暴露出来的。tools/sync-modules.py 会拉 Clash Core 所基于的
-# mihomo 版本（v1.19.34）比对，漏了在 CI 摘要里告警（不阻断同步）。
+# mihomo 版本（v1.19.35）比对，漏了在 CI 摘要里告警（不阻断同步）。
 # EasyTier 从 mihomo v1.19.31 起进了稳定版。Clash for Apple 只在 Mac 上实现它，
 # iPhone / iPad / Apple TV 保留节点但拒绝连接。
+# NaiveProxy（Naive）从 Clash for Apple 1.0.22 与 mihomo v1.19.36 起支持，提前列入预留。
 ALL_TYPES = ['Shadowsocks', 'ShadowsocksR', 'Snell', 'Socks5', 'Http',
              'Vmess', 'Vless', 'Trojan', 'Hysteria', 'Hysteria2',
              'WireGuard', 'Tuic', 'Ssh', 'Mieru', 'AnyTLS', 'Sudoku',
-             'Masque', 'TrustTunnel', 'ShadowQuic', 'OpenVPN',
+             'Masque', 'TrustTunnel', 'Naive', 'ShadowQuic', 'OpenVPN',
              'Tailscale', 'ZeroTier', 'EasyTier', 'GostRelay']
 
 # 内置出站。它们不是节点协议，上面那份清单也就一直没收——但 mihomo 的
@@ -77,19 +96,58 @@ BUILTIN_TYPES = ['Direct', 'Reject', 'RejectDrop', 'Compatible', 'Pass',
 # mihomo 的 adapter/outboundgroup/groupbase.go:211 实现了它，所以这里能做。
 # 没有 include-type，只能反着排除其余全部类型。
 #
-# 只列两家机场合并后确实有的协议。筛完为空的组在 mihomo 里只剩 COMPATIBLE（等同
-# DIRECT），挂在 🚀 / 🤖 上就是一个标着协议名、实际直连的开关。只装一家时 🔒 ANYTLS
-# （只有落云有）会是空的——README 已写明，这时别选它。
-# 旧机场只有 vless 与 hysteria2，落云以 anytls 为主（另有 1 个 vless、2 个 hysteria2；
-# 它的 5 个 vmess 全是公告伪节点）。有真实 vmess / trojan 节点后把下面两行加回，
+# 只列订阅里确实有的协议。筛完为空的组在 mihomo 里只剩 COMPATIBLE（等同 DIRECT），
+# 挂在 🚀 / 🤖 上就是一个标着协议名、实际直连的开关。
+# 旧机场只有 vless 与 hysteria2。🔒 ANYTLS 只收得到落云的节点（落云以 anytls 为主，
+# 另有 1 个 vless、2 个 hysteria2；它的 5 个 vmess 全是公告伪节点），落云不再使用后
+# 是空组，2026-12 删除。有真实 vmess / trojan / anytls 节点后把下面对应的行加回，
 # 并用 tools/check-direct.py 核对（它会按节点真实 type 算出每个协议组的成员）。
 #   ('🧩 VMESS 节点',  'Vmess'),
 #   ('🐴 TROJAN 节点', 'Trojan'),
+#   ('🔒 ANYTLS 节点', 'AnyTLS'),
 PROTOCOLS = [
     ('🔐 VLESS 节点',  'Vless'),
     ('⚡ HY2 节点',    'Hysteria2'),
-    ('🔒 ANYTLS 节点', 'AnyTLS'),
 ]
+
+# 按服务本身测速的分组（Clash 独有）。
+# 地区直连组只测 www.gstatic.com，分不出「连得上 gstatic、却连不上这个服务」的节点。
+# 良心云 2026-12-08 逐节点实测（桌面端 node-test 的 2026-12-08-services-rest.json、
+# -us-uk-services.json、-spotify-us-r2.json：45 个节点用浏览器大小的握手连 20 个常用站点）：
+#   - Netflix / Disney+：日本、台湾的节点连得上；香港、新加坡、美国、英国全部连不上——
+#     其中连得上 gstatic 的照样会被只测 gstatic 的组选中；
+#   - Spotify：日本全部、美国01-05|流媒体（hysteria2）连得上；美国洛杉矶01-02（vless）的
+#     网页、API、登录被切断或超时，只有图片与音频 CDN 通；
+#   - 🇺🇲 美国直连 的 7 个节点里，美国01-04 与洛杉矶01-02 连 gstatic 会被切断（连 Cloudflare
+#     正常），只测 gstatic 时这组实际只剩美国05 一个可选。
+# 下面每组与对应的地区直连组收同一批节点（filter 相同），只把测速地址换成服务自己的，
+# 连不上该服务的节点在 url-test 里被跳过。
+#   - Netflix：HEAD 回 405（GET 才回 302），期望状态收 405；200 / 301 / 302 预留给 Netflix
+#     哪天开始正常回应 HEAD。这只验得出「连得上」，验不出片库。
+#   - Disney+、Spotify（apresolve.spotify.com 是客户端查连接点用的地址）：HEAD 回 200，只认 200。
+# 测速地址一律 https：开了统一延迟后内核连发两次 HEAD，http 地址被机场劫持时第二次会超时，
+# 好节点被误判。全部节点都判定失败时 url-test 退回组里第一个节点，不会变成直连。
+# 每组排在 select 组里它的地区直连组前面：地区直连组是默认出口时，它就成了默认出口；
+# 地区直连组原样留着，可以手选。check-config.py 的 check_clash_service_groups 逐项核对。
+SERVICE_CHECKS = [
+    # (组名, 节点与这个地区直连组相同, 测速地址, expected-status, 放进这些 select 组)
+    ('🇯🇵 日本直连 (Netflix)', '🇯🇵 日本直连', 'https://www.netflix.com/', '200/301/302/405',
+     ('🎥 NETFLIX',)),
+    ('🇯🇵 日本直连 (Disney+)', '🇯🇵 日本直连', 'https://www.disneyplus.com/', '200',
+     ('🎬 DISNEY+',)),
+    ('🇯🇵 日本直连 (Spotify)', '🇯🇵 日本直连', 'https://apresolve.spotify.com/', '200',
+     ('🎧 SPOTIFY',)),
+    ('🇺🇲 美国直连 (Spotify)', '🇺🇲 美国直连', 'https://apresolve.spotify.com/', '200',
+     ('🎧 SPOTIFY',)),
+]
+
+# 订阅测速的时限（毫秒，内核默认 5000）。上面 Netflix / Disney+ 两组经日本节点握手到网站，
+# 十次约有一次超过 4.5 秒、最慢近 6 秒（12-08 实测）。内核要在时限内做完「建连接 + 两次 HEAD」：
+# 5 秒时每轮 11 个节点只有 5–10 个通过，10 秒内两边 44 次全部完成。
+# 只能写在订阅的 health-check 上：组用 include-all 从订阅取节点时，mihomo 只把组的
+# url / expected-status / filter 注册进订阅的测速（addTestUrlToProviders），
+# 组上的 timeout、lazy 不生效。
+HC_TIMEOUT = 10000
 
 # ---- Clash 独有的规则 ----
 # QUIC 屏蔽。Shadowrocket 用 [General] 的 block-quic = all-proxy 只挡走代理的 UDP/443；
@@ -120,18 +178,38 @@ def q(s):
     return '"%s"' % s.replace(chr(92), chr(92) * 2).replace('"', chr(92) + '"')
 
 
-def classical_payload(slug):
-    """stash/<slug>-classical.txt 里 mihomo 认得的规则行，原样、按原顺序。"""
-    path = os.path.join(STASH_DIR, '%s-classical.txt' % slug)
+def stash_lines(slug, kind):
+    """stash/<slug>-<kind>.txt 里的非空非注释规则行，原样、按原顺序。"""
+    path = os.path.join(STASH_DIR, '%s-%s.txt' % (slug, kind))
     out = []
     for ln in io.open(path, encoding='utf-8'):
         ln = ln.strip()
         if not ln or ln.startswith('#'):
             continue
-        if ln.split(',', 1)[0].strip() in UNSUPPORTED_CLASSICAL:
-            continue
         out.append(ln)
     return out
+
+
+def classical_payload(slug):
+    """stash/<slug>-classical.txt 里 mihomo 认得的规则行，原样、按原顺序。"""
+    return [ln for ln in stash_lines(slug, 'classical')
+            if ln.split(',', 1)[0].strip() not in UNSUPPORTED_CLASSICAL]
+
+
+def should_inline(slug, kind):
+    """是否将规则集直接内嵌进 clash.yaml（type: inline）。
+
+    classical 没有 MRS；局域网 direct 绝不依赖远程拉取；微型集（<= INLINE_MAX_RULES）
+    直接内嵌，避免为几条规则各开一个远程请求。
+    """
+    return (kind == 'classical'
+            or slug in ALWAYS_INLINE_SLUGS
+            or len(stash_lines(slug, kind)) <= INLINE_MAX_RULES)
+
+
+def inline_payload(slug, kind):
+    """内嵌规则集的 payload 列表。"""
+    return classical_payload(slug) if kind == 'classical' else stash_lines(slug, kind)
 
 
 def clash_kinds():
@@ -224,7 +302,7 @@ def main():
     A('# Clash for Apple / Clash Verge 完整配置')
     A('# 由 tools/build-clash.py 生成，请勿手改——下次同步会覆盖。')
     A('# https://github.com/adrianyusong/shadowrocket')
-    A('# 字段按 clash.md（Clash Core v1.19.34-clash.3，基于 mihomo 1.19.34）的说明取舍。')
+    A('# 字段按 clash.md（Clash Core v1.19.35-clash.2，基于 mihomo 1.19.35）的说明取舍。')
     A('#')
     A('# ============================================================')
     A('# 这是模板，不是可直接订阅的地址。')
@@ -234,9 +312,10 @@ def main():
     A('#')
     A('# Clash for Apple：')
     A('#   1. 下载本文件，在配置库的「添加配置」里选「导入文件」')
-    A('#   2. 点这份配置的 ⓘ，拉到最下面「编辑源码」，把 proxy-providers.airport.url')
-    A('#      换成你的订阅地址（保留引号）；两家机场都用时，再取消 airport-b 的注释')
-    A('#      配置大到不能编辑时那里会变成「查看源码」，就先在电脑上改好再导入')
+    A('#   2. 点这份配置的 ⓘ（Mac 单击配置），打开「代理集合 › airport › 链接」，')
+    A('#      粘贴你的 Clash 格式订阅地址并保存（不受配置大小限制）')
+    A('#   3. 只有要启用多机场（取消 airport-b / cf 注释）时，才需用「编辑源码」')
+    A('#      或先在电脑上改好再导入')
     A('# Clash Verge 直接改本地文件即可。')
     A('#')
     A('# 订阅地址等同凭据：本地改过的文件存成 *.local.yaml（已在 .gitignore 排除），别提交。')
@@ -336,6 +415,10 @@ def main():
     A('    - "+.local"')
     A('    - "Mijia Cloud"')
     A('    - "+.push.apple.com"')
+    A('  # 纯 IP 访问内网设备时跳过嗅探读缓冲（避免服务端先发包协议白等超时）。')
+    A('  skip-dst-address:')
+    for cidr in SNIFFER_SKIP_DST:
+        A('    - %s' % q(cidr))
     A('')
 
     # ---- DNS ----
@@ -365,22 +448,21 @@ def main():
     # 这一段与 Shadowrocket / Stash 不同：那两份仍并行查 AdGuard，并在各自的注释里写明
     # 是「抢到才生效」的补充拦截。Clash 这份按 clash.md「只在确实需要时添加自定义 DNS」去掉。
     A('  # fake-ip 加全部 IP 规则带 no-resolve 之下，只有走直连的域名才会真的在本地解析，')
-    A('  # 所以只放国内 DoH。以前还并行查 AdGuard：从大陆它几乎抢不赢，偶尔抢赢时返回的是')
-    A('  # 境外视角的 CDN 地址或被它答空，行为不确定；广告拦截交给规则集。')
-    A('  # 原先的 nameserver-policy（geosite:cn）与这组解析器完全相同，一并去掉。')
+    A('  # 所以只放国内 DoH。改用 IP 直连地址（与 default.conf 对齐），免去冷启动时先用')
+    A('  # 明文 UDP 53 解析 DoH 主机名本身；两家证书均含对应 IP SAN。')
     A('  nameserver:')
-    A('    - https://dns.alidns.com/dns-query')
-    A('    - https://doh.pub/dns-query')
+    for url in DOH_SERVERS:
+        A('    - %s' % url)
     A('  # 解析节点域名。两家并行，免得一家出问题时所有节点都解析不了。')
     A('  proxy-server-nameserver:')
-    A('    - https://dns.alidns.com/dns-query')
-    A('    - https://doh.pub/dns-query')
+    for url in DOH_SERVERS:
+        A('    - %s' % url)
     A('')
 
     # ---- proxy-providers ----
     provider_exclude = q('(?i)(' + bs.PSEUDO_WORDS + ')')
     A('proxy-providers:')
-    A('  # 机场订阅共用的三项（取消 airport-b 的注释时同样带上）：')
+    A('  # 机场订阅共用的几项（取消 airport-b / cf 的注释时同样带上）：')
     A('  #   proxy: DIRECT         订阅更新不经节点。不写时请求按规则走，落到 🐟 漏网之鱼 → 🚀，')
     A('  #                         等于用这家机场的节点去更新这家机场的订阅：节点全挂（换 IP、')
     A('  #                         到期续费后）就再也更新不了。clash.md 也提醒别依赖集合自身。')
@@ -389,6 +471,12 @@ def main():
     A('  #                         同一批排除词作第二道保险（新加的订阅忘了写这一项时靠它）。')
     A('  #   override.ip-version   连节点优先 IPv4。顶层 ipv6 为 true 之后，节点域名有 AAAA 时')
     A('  #                         内核会两个地址族一起试；多数机场的 IPv6 入口不完整，照旧走 IPv4。')
+    A('  #   health-check          测速时限放宽到 %d 毫秒（默认 5000）：按服务测速的组' % HC_TIMEOUT)
+    A('  #                         （Netflix / Disney+）经节点握手到网站，十次约有一次超过 4.5 秒，')
+    A('  #                         5 秒时节点被反复判死。组用 include-all 时组上的 timeout 不生效，')
+    A('  #                         只能写在这里，各组共用（tools/build-clash.py 的 HC_TIMEOUT）。')
+    A('  #                         lazy 默认就是 true：一段时间没有连接用到这份订阅的节点，就跳过')
+    A('  #                         这一轮测速，省电省流量。')
     A('  airport:')
     A('    type: http')
     A('    # ↓↓↓ 换成你的订阅地址（必须是 Clash / mihomo 格式）↓↓↓')
@@ -403,9 +491,11 @@ def main():
     A('      enable: true')
     A('      url: %s' % TEST_URL)
     A('      interval: 300')
+    A('      timeout: %d' % HC_TIMEOUT)
+    A('      lazy: true')
     A('      expected-status: %s' % EXPECTED_STATUS)
-    A('  # 第二家机场（例如落云）。分组都是 include-all，加进来就会按节点名自动归组；')
-    A('  # 🇰🇷 韩国直连 / 🔒 ANYTLS 等只有它有节点，只装一家时这些组是空的（空组等同直连）。')
+    A('  # 第二家机场。分组都是 include-all，加进来就会按节点名自动归组；')
+    A('  # 没有单独分组的地区（韩国等）与协议（AnyTLS 等）经 ♻️ / 🔯 / 🔮 / 🔧 使用。')
     A('  # airport-b:')
     A('  #   type: http')
     A('  #   url: "https://第二家机场的订阅地址?flag=clash"')
@@ -422,17 +512,30 @@ def main():
     A('  #     enable: true')
     A('  #     url: %s' % TEST_URL)
     A('  #     interval: 300')
+    A('  #     timeout: %d' % HC_TIMEOUT)
+    A('  #     lazy: true')
     A('  #     expected-status: %s' % EXPECTED_STATUS)
     A('  # 自建 CF 节点（edgetunnel 一类）作另一个来源时取消下面的注释。')
     A('  # 节点名须含独立的 CF 或 Cloudflare 才会进 ☁️ CF优选。')
     A('  # 该订阅地址含 UUID，等同密码：只写进 *.local.yaml，别提交。')
-    A('  # 不写 proxy: DIRECT：workers.dev / pages.dev 一类部署域名在大陆常被污染，')
-    A('  # 它的订阅照旧按规则经机场节点更新，不存在依赖自身的问题。')
+    A('  # proxy 写 🚀 节点选择：workers.dev / pages.dev 一类部署域名在大陆常被污染，')
+    A('  # 经机场节点更新更可靠（🚀 节点选择 不含 ☁️ CF优选，不存在依赖自身的问题）。')
     A('  # cf:')
     A('  #   type: http')
     A('  #   url: "https://你的部署域名/你的订阅路径"')
     A('  #   path: ./providers/cf.yaml')
     A('  #   interval: 3600')
+    A('  #   proxy: "🚀 节点选择"')
+    A('  #   exclude-filter: %s' % provider_exclude)
+    A('  #   override:')
+    A('  #     ip-version: ipv4-prefer')
+    A('  #   health-check:')
+    A('  #     enable: true')
+    A('  #     url: %s' % TEST_URL)
+    A('  #     interval: 300')
+    A('  #     timeout: %d' % HC_TIMEOUT)
+    A('  #     lazy: true')
+    A('  #     expected-status: %s' % EXPECTED_STATUS)
     A('')
 
     # ---- proxy-groups ----
@@ -443,7 +546,7 @@ def main():
         A('    type: %s' % gtype)
         for k, v in kw.items():
             A('    %s: %s' % (k.replace('_', '-'), v))
-        if 'url' in kw:
+        if 'url' in kw and 'expected_status' not in kw:
             A('    expected-status: %s' % EXPECTED_STATUS)
         if proxies:
             A('    proxies:')
@@ -464,9 +567,19 @@ def main():
              | {n for n, _ in unsent + filtered} | set(protos) | set(bs.sr_select_groups()))
     extras = {'🚀 节点选择': protos, '🤖 AI 服务': protos}
     first = {}              # 策略组 -> 默认候选，QUIC 镜像靠它判断「默认走不走代理」
+    # 按服务测速的组插在同一个 select 组里它的地区直连组前面（见 SERVICE_CHECKS）。
+    service_for = {}
+    for sname, base, _url, _status, sels in SERVICE_CHECKS:
+        for sel in sels:
+            service_for.setdefault(sel, []).append((sname, base))
 
     def select_group(name):
         cands = bs.derived_candidates(name, known, extras.get(name))
+        for sname, base in service_for.get(name, []):
+            if base not in cands:
+                raise SystemExit('SERVICE_CHECKS：%s 的候选里没有 %s，%s 无处可放'
+                                 % (name, base, sname))
+            cands.insert(cands.index(base), sname)
         first[name] = cands[0]
         grp(name, 'select', cands)
 
@@ -478,7 +591,9 @@ def main():
     A('  # 自动测速类与手动选择。filter 排除信息类伪节点与自建 CF 节点。')
     A('  # exclude-type 排掉订阅里用 type: direct / dns / reject / rematch 声明的内置出站——')
     A('  # 它们不是节点；直连伪节点延迟最低，混进 url-test 组会被选中，整组流量悄悄直连。')
-    A('  # 下面每个 include-all 的组都带这一项。测速参数与 Shadowrocket / Stash 是同一组数值。')
+    A('  # 下面每个 include-all 的组都带这一项。测速参数与 Shadowrocket / Stash 是同一组数值，')
+    A('  # 但组从订阅取节点时 interval 只是名义值：mihomo 按订阅 health-check 的间隔与时限一起测')
+    A('  # 所有组，组上的 tolerance 照样生效（见 proxy-providers 的说明）。')
     grp('♻️ 自动选择', 'url-test', include_all='true', filter=q(bs.AUTO_FILTER),
         exclude_type=builtin, url=TEST_URL, interval=auto_iv, tolerance=auto_tol)
     grp('🔯 故障转移', 'fallback', include_all='true', filter=q(bs.AUTO_FILTER),
@@ -500,6 +615,15 @@ def main():
         grp(name, 'url-test', include_all='true', filter=q(bs.guard(rex)),
             exclude_type=builtin, url=TEST_URL, interval=region_iv, tolerance=region_tol)
 
+    A('  # 按服务本身测速（Clash 独有，见 tools/build-clash.py 的 SERVICE_CHECKS）：节点与括号前')
+    A('  # 的地区直连组相同，测速改测服务自己的地址，连不上该服务的节点被跳过。')
+    A('  # Netflix 对 HEAD 回 405，所以期望状态收 405。测速时限在 proxy-providers 的 health-check。')
+    direct_rx = dict(bs.DIRECTS)
+    for name, base, url, status, _sels in SERVICE_CHECKS:
+        grp(name, 'url-test', include_all='true', filter=q(bs.guard(direct_rx[base])),
+            exclude_type=builtin, url=url, expected_status=q(status),
+            interval=region_iv, tolerance=region_tol)
+
     A('  # 协议分组（Clash 独有）。mihomo 没有 include-type，只能反着排除其余全部类型。')
     A('  # 这些名字是 AdapterType.String() 的形式——group 层比较的是它，')
     A('  # 不是配置里的 type: 值，所以必须写 Shadowsocks 而不是 ss。')
@@ -513,19 +637,19 @@ def main():
 
     A('  # 以下 select 组的候选由 tools/build-clash.py 从 config/default.conf 照抄，')
     A('  # Shadowrocket 的 policy-select-name 在这里体现为「排第一」。')
+    A('  # 按服务测速的组插在它的地区直连组前面，地区直连组打头时它就是默认出口。')
     for name in bs.sr_select_groups():
         if name != bs.FIRST_GROUP:
             select_group(name)
     A('')
 
     # ---- rule-providers ----
-    A('# domain / ipcidr 用 MRS（mihomo 的预编译格式，tools/build-mrs.py 从 stash/ 转换）：')
+    A('# 大中型 domain / ipcidr 用 MRS（mihomo 的预编译格式，tools/build-mrs.py 从 stash/ 转换）：')
     A('# iOS 的 Network Extension 只有约 50 MiB 可用，大型 text 规则集在设备上解析建表')
     A('# 可能把它挤爆。')
-    A('# classical 没有 MRS 格式，而且每份只有几条到一百多条，直接内嵌（type: inline）：')
-    A('# 不必为它们各开一个远程规则集，启动与每天更新时少发同样多的请求，也不存在「拉取')
-    A('# 失败后规则静默消失」。内嵌时剔掉 mihomo 不认的 USER-AGENT（Stash 认，所以共用的')
-    A('# stash/ 源文件里还留着）。代价：这部分规则只随本文件更新，不再每天自己刷新。')
+    A('# classical（没有 MRS，内嵌时剔掉 mihomo 不认的 USER-AGENT）、局域网 direct 与')
+    A('# <= %d 条的微型 domain / ipcidr 集直接内嵌（type: inline）：启动与每天更新时少发' % INLINE_MAX_RULES)
+    A('# 几十个远程请求，冷启动或节点全挂时局域网直连与小集也不会静默失效。')
     A('rule-providers:')
     kinds = clash_kinds()
     nprov = nmrs = ninline = npayload = 0
@@ -536,14 +660,14 @@ def main():
             if not os.path.exists(os.path.join(STASH_DIR, fname)):
                 continue
             name = '%s-%s' % (slug, kind)
-            if kind == 'classical':
-                payload = classical_payload(slug)
+            if should_inline(slug, kind):
+                payload = inline_payload(slug, kind)
                 if not payload:
                     skipped.append(name)
                     continue
                 A('  %s:' % name)
                 A('    type: inline')
-                A('    behavior: classical')
+                A('    behavior: %s' % kind)
                 A('    payload:')
                 for x in payload:
                     A('      - %s' % q(x))
@@ -594,7 +718,7 @@ def main():
 
     with io.open(OUT, 'w', encoding='utf-8', newline=chr(10)) as fh:
         fh.write(chr(10).join(out))
-    print('config/clash.yaml  %d 行 / 分组 %d / 规则集 %d（MRS %d，内嵌 classical %d 份 %d 条）'
+    print('config/clash.yaml  %d 行 / 分组 %d / 规则集 %d（MRS %d，内嵌 %d 份 %d 条）'
           ' / 规则 %d + QUIC 镜像 %d（其中 REJECT %d）/ fake-ip-filter %d 条'
           % (len(out),
              sum(1 for x in out if x.startswith('  - name:')),

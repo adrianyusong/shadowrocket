@@ -1,0 +1,125 @@
+# -*- coding: utf-8 -*-
+"""check-config.py：Clash 按服务测速组、订阅模板、sniffer 跳表与内嵌规则集的校验。"""
+import io
+import os
+import re
+
+import pytest
+
+yaml = pytest.importorskip('yaml')
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture
+def clash_doc():
+    with io.open(os.path.join(ROOT, 'config', 'clash.yaml'), encoding='utf-8') as fh:
+        return yaml.safe_load(fh.read())
+
+
+def _group(doc, name):
+    return next(g for g in doc['proxy-groups'] if g['name'] == name)
+
+
+def test_committed_clash_config_passes(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    check_config.check_clash_service_groups(clash_doc, bc)
+    check_config.check_clash_proxy_providers(clash_doc, bc)
+    assert check_config.FAILS == []
+
+
+def test_service_group_sits_right_before_its_region_group(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    for name, base, _url, _status, sels in bc.SERVICE_CHECKS:
+        for sel in sels:
+            cands = _group(clash_doc, sel)['proxies']
+            assert cands.index(name) == cands.index(base) - 1, (sel, name)
+
+
+def test_filter_drift_fails(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    _group(clash_doc, bc.SERVICE_CHECKS[0][0])['filter'] = '(?i)日本'
+    check_config.check_clash_service_groups(clash_doc, bc)
+    assert len(check_config.FAILS) == 1 and 'filter' in check_config.FAILS[0]
+
+
+def test_http_test_url_fails(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    name, _base, url, _status, _sels = bc.SERVICE_CHECKS[0]
+    _group(clash_doc, name)['url'] = url.replace('https://', 'http://')
+    check_config.check_clash_service_groups(clash_doc, bc)
+    assert len(check_config.FAILS) == 1 and 'https' in check_config.FAILS[0]
+
+
+def test_service_group_after_its_region_group_fails(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    name, base, _url, _status, sels = bc.SERVICE_CHECKS[0]
+    cands = _group(clash_doc, sels[0])['proxies']
+    cands.remove(name)
+    cands.insert(cands.index(base) + 1, name)
+    check_config.check_clash_service_groups(clash_doc, bc)
+    assert len(check_config.FAILS) == 1 and '前面' in check_config.FAILS[0]
+
+
+def test_provider_without_long_timeout_fails(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    del clash_doc['proxy-providers']['airport']['health-check']['timeout']
+    check_config.check_clash_proxy_providers(clash_doc, bc)
+    assert len(check_config.FAILS) == 1 and 'timeout' in check_config.FAILS[0]
+
+
+def test_uncommented_optional_providers_pass(check_config):
+    raw = io.open(os.path.join(ROOT, 'config', 'clash.yaml'), encoding='utf-8').read()
+    section = raw.split('proxy-providers:', 1)[1].split('\nproxy-groups:', 1)[0]
+    uncommented = []
+    in_block = False
+    for line in section.splitlines():
+        if re.match(r'^  # (airport-b|cf):$', line):
+            in_block = True
+        elif in_block and line.strip() and not line.startswith('  #   '):
+            in_block = False
+        if in_block:
+            if line.startswith('  #     # '):
+                continue
+            uncommented.append(re.sub(r'^  # ', '  ', line, count=1))
+        else:
+            uncommented.append(line)
+    doc = yaml.safe_load('proxy-providers:\n' + '\n'.join(uncommented))
+    provs = doc['proxy-providers']
+    assert {'airport', 'airport-b', 'cf'} <= set(provs)
+    bc = check_config._tool('build-clash.py')
+    check_config.check_clash_proxy_providers(doc, bc)
+    assert check_config.FAILS == []
+
+
+def test_sniffer_skip_dst_tamper_fails(check_config, monkeypatch, tmp_path):
+    raw = io.open(os.path.join(ROOT, 'config', 'clash.yaml'), encoding='utf-8').read()
+    doc = yaml.safe_load(raw)
+    doc['sniffer']['skip-dst-address'] = ['127.0.0.0/8']
+    fake_conf = tmp_path / 'default.conf'
+    fake_conf.write_text('', encoding='utf-8')
+    fake_clash = tmp_path / 'clash.yaml'
+    fake_clash.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
+    check_config.check_clash()
+    assert any('skip-dst-address' in f for f in check_config.FAILS)
+
+
+def test_inline_direct_provider_required(check_config, monkeypatch, tmp_path):
+    raw = io.open(os.path.join(ROOT, 'config', 'clash.yaml'), encoding='utf-8').read()
+    doc = yaml.safe_load(raw)
+    doc['rule-providers']['direct-ipcidr'] = {
+        'type': 'http',
+        'behavior': 'ipcidr',
+        'format': 'mrs',
+        'url': 'https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/direct-ipcidr.mrs',
+        'path': './ruleset/direct-ipcidr.mrs',
+        'interval': 86400,
+    }
+    fake_conf = tmp_path / 'default.conf'
+    fake_conf.write_text('', encoding='utf-8')
+    fake_clash = tmp_path / 'clash.yaml'
+    fake_clash.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
+    check_config.check_clash()
+    assert any('direct-ipcidr' in f and 'type: inline' in f for f in check_config.FAILS)

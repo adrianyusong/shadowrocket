@@ -923,6 +923,11 @@ def check_clash():
     bc = _tool('build-clash.py')
     check_clash_ipv6(d)
     check_clash_proxy_providers(d, bc)
+    check_clash_service_groups(d, bc)
+
+    skip_dst = (d.get('sniffer') or {}).get('skip-dst-address')
+    if skip_dst != list(bc.SNIFFER_SKIP_DST):
+        fail('clash.yaml 的 sniffer.skip-dst-address 与 build-clash.py 的 SNIFFER_SKIP_DST 不一致')
 
     groups = d.get('proxy-groups') or []
     names = [g.get('name') for g in groups]
@@ -945,36 +950,38 @@ def check_clash():
             fail('clash.yaml 的 rule-provider %s 没有对应的 stash/%s.txt'
                  % (pname, pname))
         # iOS 的 Network Extension 只有约 50 MiB 可用（clash.md 的配置最佳实践），大型
-        # text 规则集在设备上解析建表可能把它挤爆。domain / ipcidr 一律走 MRS；
-        # MRS 不支持 classical，改了后缀也不行。
+        # text 规则集在设备上解析建表可能把它挤爆。大中型 domain / ipcidr 走 MRS；
+        # classical（MRS 不支持）、局域网 direct 与微型集（<= INLINE_MAX_RULES）一律内嵌。
         behavior, fmt = prov.get('behavior'), prov.get('format')
-        if behavior in ('domain', 'ipcidr') and fmt != 'mrs':
-            fail('clash.yaml 的 rule-provider %s 是 %s 却用 format: %s，'
-                 '应改用 MRS（tools/build-mrs.py）' % (pname, behavior, fmt))
-        elif fmt == 'mrs':
-            if behavior not in ('domain', 'ipcidr'):
-                fail('clash.yaml 的 rule-provider %s 用 MRS，但 behavior 是 %s——'
-                     'MRS 只支持 domain / ipcidr' % (pname, behavior))
-            if not os.path.exists(os.path.join(root, 'mrs', pname + '.mrs')):
-                fail('clash.yaml 的 rule-provider %s 没有对应的 mrs/%s.mrs'
-                     '（先跑 tools/build-mrs.py）' % (pname, pname))
-            if not str(prov.get('url') or '').endswith('/mrs/%s.mrs' % pname):
-                fail('clash.yaml 的 rule-provider %s 的 url 没有指向 mrs/%s.mrs'
-                     % (pname, pname))
-        # classical 一律内嵌，且内容必须就是 stash/ 源文件去掉 USER-AGENT 之后的那些行。
-        # 内嵌的规则不会自己更新，手改一条就永久偏离源文件，所以逐条比对。
-        if behavior == 'classical':
-            want = bc.classical_payload(pname[:-len('-classical')]) \
-                if pname.endswith('-classical') else None
+        slug = pname[:-len('-' + behavior)] if behavior and pname.endswith('-' + behavior) else None
+        if slug and bc.should_inline(slug, behavior):
+            want = bc.inline_payload(slug, behavior)
             if prov.get('type') != 'inline':
-                fail('clash.yaml 的 rule-provider %s 是 classical 却不是 type: inline——'
-                     'classical 一律内嵌，不为它另开远程规则集' % pname)
-            elif want is not None and [str(x) for x in prov.get('payload') or []] != want:
+                fail('clash.yaml 的 rule-provider %s 应为 type: inline（%s），实际是 %s'
+                     % (pname, behavior, prov.get('type')))
+            elif fmt is not None:
+                fail('clash.yaml 的 rule-provider %s 是 type: inline，不应带 format: %s'
+                     % (pname, fmt))
+            elif [str(x) for x in prov.get('payload') or []] != want:
                 fail('clash.yaml 的 rule-provider %s 内嵌的规则与 stash/%s.txt 不一致'
-                     '（应为去掉 USER-AGENT 后的 %d 条），请重新运行 tools/build-clash.py'
+                     '（应为 %d 条），请重新运行 tools/build-clash.py'
                      % (pname, pname, len(want)))
             elif not prov.get('payload'):
                 fail('clash.yaml 的 rule-provider %s 内嵌了空的 payload' % pname)
+        else:
+            if behavior in ('domain', 'ipcidr') and fmt != 'mrs':
+                fail('clash.yaml 的 rule-provider %s 是 %s 却用 format: %s，'
+                     '应改用 MRS（tools/build-mrs.py）' % (pname, behavior, fmt))
+            elif fmt == 'mrs':
+                if behavior not in ('domain', 'ipcidr'):
+                    fail('clash.yaml 的 rule-provider %s 用 MRS，但 behavior 是 %s——'
+                         'MRS 只支持 domain / ipcidr' % (pname, behavior))
+                if not os.path.exists(os.path.join(root, 'mrs', pname + '.mrs')):
+                    fail('clash.yaml 的 rule-provider %s 没有对应的 mrs/%s.mrs'
+                         '（先跑 tools/build-mrs.py）' % (pname, pname))
+                if not str(prov.get('url') or '').endswith('/mrs/%s.mrs' % pname):
+                    fail('clash.yaml 的 rule-provider %s 的 url 没有指向 mrs/%s.mrs'
+                         % (pname, pname))
 
     subs = d.get('sub-rules') or {}
 
@@ -1047,11 +1054,13 @@ def check_clash_ipv6(d):
 
 
 def check_clash_proxy_providers(d, bc):
-    """模板里启用的订阅必须带 proxy 与 exclude-filter。
+    """模板里启用的订阅必须带 proxy 与 exclude-filter，测速时限必须是 HC_TIMEOUT。
 
     proxy：不写时订阅更新按规则走，落到 🐟 漏网之鱼 → 🚀 节点选择，等于用这家机场
     的节点更新这家机场的订阅，节点全挂后就再也更新不了（clash.md「代理集合」）。
     exclude-filter：信息类伪节点在集合层就丢掉；词表只有 build-stash.py 那一份。
+    health-check.timeout：按服务测速的组（Netflix / Disney+）握手常要 4.5–6 秒，默认 5 秒
+    时节点被反复判死。组用 include-all 时组上的 timeout 不生效，只有订阅上的这一项管用。
     """
     want = '(?i)(' + bc.bs.PSEUDO_WORDS + ')'
     for name, prov in sorted((d.get('proxy-providers') or {}).items()):
@@ -1061,6 +1070,47 @@ def check_clash_proxy_providers(d, bc):
         if prov.get('exclude-filter') != want:
             fail('clash.yaml 的 proxy-provider %s 的 exclude-filter 与 build-stash.py 的 '
                  'PSEUDO_WORDS 不一致，伪节点会漏进分组' % name)
+        hc = prov.get('health-check') or {}
+        if hc.get('enable'):
+            if hc.get('timeout') != bc.HC_TIMEOUT:
+                fail('clash.yaml 的 proxy-provider %s 的 health-check.timeout 是 %s，应为 %d：'
+                     '按服务测速的组（Netflix / Disney+）握手常要 4.5–6 秒，组上的 timeout 对 '
+                     'include-all 的组不生效' % (name, hc.get('timeout'), bc.HC_TIMEOUT))
+            if str(hc.get('expected-status')) != bc.EXPECTED_STATUS:
+                fail('clash.yaml 的 proxy-provider %s 的 health-check.expected-status 是 %s，应为 %s'
+                     % (name, hc.get('expected-status'), bc.EXPECTED_STATUS))
+
+
+def check_clash_service_groups(d, bc):
+    """按服务测速的组（build-clash.py 的 SERVICE_CHECKS）必须与它的地区直连组收同一批节点，
+    测速地址、期望状态、测速参数与声明一致，并在 select 组里排在地区直连组前面。
+
+    这几组的意义全在「同一批节点、只换测速地址」。filter 一旦漂移（地区直连组改了正则、
+    它没跟），它就会悄悄收进中转或别的地区的节点，而 url-test 只看得到延迟，不会报错。
+    测速地址必须是 https：开了统一延迟后内核连发两次 HEAD，http 地址被机场劫持时第二次
+    会超时，好节点被误判。
+    """
+    groups = {g.get('name'): g for g in d.get('proxy-groups') or []}
+    for name, base, url, status, sels in bc.SERVICE_CHECKS:
+        g, b = groups.get(name), groups.get(base)
+        if g is None or b is None:
+            fail('clash.yaml 缺少按服务测速的组 %s 或它的地区直连组 %s' % (name, base))
+            continue
+        if g.get('type') != 'url-test':
+            fail('clash.yaml 的 %s 应为 url-test，实为 %s' % (name, g.get('type')))
+        for key in ('include-all', 'filter', 'exclude-type', 'interval', 'tolerance'):
+            if g.get(key) != b.get(key):
+                fail('clash.yaml 的 %s 与 %s 的 %s 不同：按服务测速的组只换测速地址，'
+                     '节点与测速参数必须照抄地区直连组' % (name, base, key))
+        if g.get('url') != url or not str(url).startswith('https://'):
+            fail('clash.yaml 的 %s 测速地址是 %s，应为 https 的 %s' % (name, g.get('url'), url))
+        if str(g.get('expected-status')) != status:
+            fail('clash.yaml 的 %s 的 expected-status 是 %s，应为 %s'
+                 % (name, g.get('expected-status'), status))
+        for sel in sels:
+            cands = (groups.get(sel) or {}).get('proxies') or []
+            if name not in cands or base not in cands or cands.index(name) > cands.index(base):
+                fail('clash.yaml 的 %s 里 %s 应排在 %s 前面' % (sel, name, base))
 
 
 def check_controller(d):
@@ -1160,12 +1210,24 @@ def check_direct_groups(cfg):
         if RELAY_AS_POSITIVE.search(rx):
             fail('%s 的 %s 把 CTCU 写成了正向条件 (?=.*CTCU)——'
                  'CTCU 是中转标签，这样选出来的全是中转' % (label, name))
+    # Clash 独有的按服务测速组（build-clash.py 的 SERVICE_CHECKS）名字里也有「直连」：
+    # 上面的中转排除照样核对，但不参与三份配置的比对——它们与各自的地区直连组收同一批
+    # 节点，由 check_clash_service_groups 核对。
+    clash_only = {x[0] for x in _tool('build-clash.py').SERVICE_CHECKS}
     names = {}
+    by_group = {}
     for label, name, rx in found:
+        if label == 'Clash' and name in clash_only:
+            continue
         names.setdefault(label, set()).add(name)
+        by_group.setdefault(name, {})[label] = rx
     if len({frozenset(v) for v in names.values()}) > 1:
         fail('三份配置的直连分组不一致: %s'
              % '; '.join('%s=%s' % (k, sorted(v)) for k, v in sorted(names.items())))
+    for name, rxs in sorted(by_group.items()):
+        if len(set(rxs.values())) > 1:
+            fail('三份配置的 %s 正则不一致（例如国旗 emoji 或地区关键词漏写）: %s'
+                 % (name, ', '.join('%s=%s' % (k, v) for k, v in sorted(rxs.items()))))
     return len(found)
 
 
@@ -1234,13 +1296,17 @@ def check_derived_parity():
     两个生成器现在从 default.conf 推导，按构造就一致；这项检查防的是有人手改
     生成物，或者往生成器里重新塞回手写规则。2026-09 之前正是手写拷贝导致
     Stash / Clash 把 .cn 与 apple.com 排在广告规则集之前，3402 个广告域名放行。
-    Clash 另有三处声明过的独有规则，见 _clash_only_rules。
+    Clash 另有三处声明过的独有规则，见 _clash_only_rules。默认出口也只许一处例外：
+    build-clash.py 的 SERVICE_CHECKS 声明过的按服务测速组可以顶替它的地区直连组打头——
+    节点相同，只是测速地址换成服务自己的（check_clash_service_groups 核对）。
     """
     try:
         import yaml
     except ImportError:
         warn('未安装 PyYAML，跳过派生一致性检查')
         return
+    service_of = {(sel, n): base for n, base, _url, _status, sels
+                  in _tool('build-clash.py').SERVICE_CHECKS for sel in sels}
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         'bs', os.path.join(ROOT, 'tools', 'build-stash.py'))
@@ -1285,7 +1351,8 @@ def check_derived_parity():
             first = (g.get('proxies') or [None])[0]
             expect = psn or next((c for c in cands if c in groups or c in
                                   ('DIRECT', 'REJECT', 'REJECT-DROP')), None)
-            if first != expect:
+            if first != expect and not (label == 'Clash'
+                                        and service_of.get((name, first)) == expect):
                 fail('%s 的 %s 默认出口是 %s，default.conf 是 %s' % (label, name, first, expect))
 
 

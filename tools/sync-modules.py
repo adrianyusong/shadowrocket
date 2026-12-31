@@ -45,11 +45,11 @@ def fetch(url):
 # ALL_TYPES 少一个，那个协议就会漏进全部四个分组——与最初
 # 「VLESS 组里混着 Hy2」是同一种失效，且同样不报错。
 #
-# 锁定到 Clash for Apple 的 Clash Core 所基于的 mihomo 版本（v1.19.34-clash.3 →
-# mihomo 1.19.34，见 https://clash.md/core），不是 Alpha。
+# 锁定到 Clash for Apple 的 Clash Core 所基于的 mihomo 版本（v1.19.35-clash.2 →
+# mihomo 1.19.35，见 https://clash.md/core），不是 Alpha。
 # Alpha 是开发主线，新协议不断进（例如 EasyTier），拿它做基准会让每周同步
 # 因为一个用户客户端还不支持的协议而反复失败。基准必须与用户设备一致。
-MIHOMO_REF = 'v1.19.34'
+MIHOMO_REF = 'v1.19.35'
 ADAPTERS_URL = ('https://raw.githubusercontent.com/MetaCubeX/mihomo'
                 '/%s/constant/adapters.go' % MIHOMO_REF)
 
@@ -142,7 +142,7 @@ def check_type_drift():
     return 0
 
 
-# clash.md/core 列出 Clash for Apple 的 Clash Core 版本（形如 v1.19.34-clash.3）。
+# clash.md/core 列出 Clash for Apple 的 Clash Core 版本（形如 v1.19.35-clash.2）。
 # MIHOMO_REF 要跟着它走：协议清单、内核载入测试与 MRS 转换都以 MIHOMO_REF 为准，
 # 两边版本不一致，测的就不是用户设备上的那个内核。这里只提醒、不改版本——升级要同时
 # 更新 check-mihomo.py 的 PINS（python tools/check-mihomo.py --print-pins）并跑完整校验。
