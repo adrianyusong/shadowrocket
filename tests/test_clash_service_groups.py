@@ -123,3 +123,57 @@ def test_inline_direct_provider_required(check_config, monkeypatch, tmp_path):
     monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
     check_config.check_clash()
     assert any('direct-ipcidr' in f and 'type: inline' in f for f in check_config.FAILS)
+
+
+def test_inline_china_domains_provider_required(check_config, clash_doc, monkeypatch, tmp_path):
+    assert clash_doc['rule-providers']['ChinaDomains-domain']['type'] == 'inline'
+    doc = clash_doc
+    doc['rule-providers']['ChinaDomains-domain'] = {
+        'type': 'http',
+        'behavior': 'domain',
+        'format': 'mrs',
+        'url': 'https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/ChinaDomains-domain.mrs',
+        'path': './ruleset/ChinaDomains-domain.mrs',
+        'interval': 86400,
+    }
+    fake_conf = tmp_path / 'default.conf'
+    fake_conf.write_text('', encoding='utf-8')
+    fake_clash = tmp_path / 'clash.yaml'
+    fake_clash.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
+    check_config.check_clash()
+    assert any('ChinaDomains-domain' in f and 'type: inline' in f for f in check_config.FAILS)
+
+
+def test_dns_cache_algorithm_arc_required(check_config, clash_doc, monkeypatch, tmp_path):
+    assert clash_doc['dns']['cache-algorithm'] == 'arc'
+    clash_doc['dns']['cache-algorithm'] = 'lru'
+    fake_conf = tmp_path / 'default.conf'
+    fake_conf.write_text('', encoding='utf-8')
+    fake_clash = tmp_path / 'clash.yaml'
+    fake_clash.write_text(yaml.safe_dump(clash_doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
+    check_config.check_clash()
+    assert any('cache-algorithm' in f for f in check_config.FAILS)
+
+
+def test_provider_interval_drift_fails(check_config, clash_doc):
+    bc = check_config._tool('build-clash.py')
+    assert clash_doc['proxy-providers']['airport']['interval'] == bc.PROVIDER_INTERVAL
+    clash_doc['proxy-providers']['airport']['interval'] = 3600
+    check_config.check_clash_proxy_providers(clash_doc, bc)
+    assert len(check_config.FAILS) == 1 and 'interval' in check_config.FAILS[0]
+
+
+def test_fake_ip_filter_includes_apns_and_banks(check_config, clash_doc):
+    filt = set(clash_doc['dns']['fake-ip-filter'])
+    expected = {
+        '+.push.apple.com',
+        '+.ccb.com', '+.abchina.com.cn', '+.psbc.com',
+        '+.icbc.com.cn', '+.icbc.com', '+.boc.cn', '+.cmbchina.com',
+    }
+    assert expected <= filt
+    cfg = io.open(check_config.CONFIG, encoding='utf-8').read()
+    check_config.check_fakeip(cfg)
+    check_config.check_realip_parity(cfg)
+    assert check_config.FAILS == []

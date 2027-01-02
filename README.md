@@ -58,7 +58,14 @@ https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/config/clash.ya
 4. 选中这份配置，回首页连接
 
 导入的文件不会跟着仓库更新。想保留自动更新就把改好的文件放进**私有**仓库再订阅那个
-raw 地址 —— 文件里带着你的订阅地址，绝不能放公开仓库。
+raw 地址 —— 文件里带着你的订阅地址，绝不能放公开仓库。**注意**：Clash for Apple 通过 URL
+添加配置时**默认套用内置「默认规则」（`rules=default`），会丢弃配置里的 `dns`、`proxy-groups`
+和 `rules`**——须在配置详情把 **规则方案** 改为 **原始配置**（Apple TV 为 **规则 › 配置自带规则**），
+或在 iPhone / iPad / Mac 上用一键导入链接打开（`url` 需先做 URL 编码）：
+
+```
+hako://install-config?rules=original&url=<URL编码后的私有raw地址>
+```
 
 **为什么大中型规则集用 MRS**：clash.md 写明，iOS 上 Clash Core 跑在 Network Extension 里，
 可用内存约 50 MiB（社区反馈与官方真机测试的估计，不是 Apple 公布的数字），大型 text
@@ -66,14 +73,15 @@ raw 地址 —— 文件里带着你的订阅地址，绝不能放公开仓库�
 `tools/build-mrs.py` 用钉死版本的 mihomo 把 `stash/` 的 domain / ipcidr 规则集
 转成 `mrs/*.mrs`。Stash 不认 MRS，继续用 `stash/*.txt`。
 
-**classical 与微型 / 局域网规则集内嵌**：`classical` 没有 MRS 格式，而且局域网 `direct`
-（`direct-domain` / `direct-ipcidr`）绝不能依赖远程代理拉取（冷启动、节点全挂或 tvOS
-清缓存时会掉进兜底走代理），其余 `<= 50` 条的微型 `domain` / `ipcidr` 集也不必各开一个
-远程请求。这三类全部直接写进 `clash.yaml`（`type: inline`），只有大中型 `domain` / `ipcidr`
-集（`> 50` 条）保留远程 `MRS`——远程规则集从 83 个降到 21 个，启动与每天更新各少发几十个
-请求，也不存在「拉取失败后局域网或小集静默失效」。内嵌 classical 时剔掉 mihomo 不认的
-`USER-AGENT`（Stash 认，所以共用的 `stash/*-classical.txt` 里还留着）；`apple-media` /
-`bahamut` / `disney` / `hbo` 四份只有 `USER-AGENT`，Clash 不再引用。
+**classical 与核心 / 微型规则集内嵌**：`classical` 没有 MRS 格式，局域网 `direct`
+（`direct-domain` / `direct-ipcidr`）与本仓库手写维护、不随每周上游同步变动的国内核心域名表
+`ChinaDomains`（141 条）绝不能依赖远程代理拉取（冷启动、节点全挂或 tvOS 清缓存时仍能零依赖直连），
+其余 `<= 50` 条的微型 `domain` / `ipcidr` 集也不必各开一个远程请求。这几类全部直接写进
+`clash.yaml`（`type: inline`），只有大中型 `domain` / `ipcidr` 集（`> 50` 条）保留远程 `MRS`——
+远程规则集从 83 个降到 20 个，启动与每天更新各少发几十个请求，也不存在「拉取失败后局域网、国内主流域名
+或小集静默失效」。内嵌 classical 时剔掉 mihomo 不认的 `USER-AGENT`（Stash 认，所以共用的
+`stash/*-classical.txt` 里还留着）；`apple-media` / `bahamut` / `disney` / `hbo` 四份只有
+`USER-AGENT`，Clash 不再引用。
 代价：内嵌规则只随配置文件更新，不再每天自己刷新。`check_clash` 逐条比对内嵌内容与源文件。
 
 **Clash 这份与另外两份不同的地方**都在 `tools/build-clash.py`，`check-config.py` 逐项守着
@@ -84,16 +92,17 @@ raw 地址 —— 文件里带着你的订阅地址，绝不能放公开仓库�
 | IPv6 | 顶层 `ipv6: true`，`dns.ipv6: false` | clash.md「TUN 与网络接入」：`ipv6` 为 false 时**隧道不接管 IPv6**，在有 IPv6 的网络上，直接用 IPv6 地址的连接整个绕过 Clash。不让 App 用 IPv6 靠的是不回 AAAA，不是这个开关 |
 | QUIC | 第一条规则 `SUB-RULE,…,QUIC`，加 `sub-rules` 里的镜像 | Clash for Apple 没有 `block-quic`，见下文「QUIC」 |
 | 国内域名兜底 | `GEOIP,CN` 之前加 `GEOSITE,CN` | 列表没覆盖到的国内域名不再落到兜底走代理。三份配置唯一一处有意的分流差异 |
-| 订阅 | `proxy: DIRECT`、`exclude-filter`、`override.ip-version: ipv4-prefer` | 订阅更新不经它自己的节点（节点全挂时也能更新）；伪节点在集合层就丢掉；连节点照旧优先 IPv4 |
+| 订阅 | `interval: 21600`、`proxy: DIRECT`、`exclude-filter`、`override.ip-version: ipv4-prefer` | 按 clash.md 最佳实践设为 6 小时刷新，减少 iOS 后台唤醒与机场限流；订阅更新不经它自己的节点（节点全挂时也能更新）；伪节点在集合层就丢掉；连节点照旧优先 IPv4 |
 | 分组 | 每个 `include-all` 的组用 `exclude-type` 排除内置出站 | 订阅里 `type: direct` 一类条目会被当成节点收进来，进了 url-test 组就悄悄直连 |
 | 按服务测速 | Netflix / Disney+ / Spotify 默认用 `🇯🇵 日本直连 (Netflix)` 这类组：节点与地区直连组相同，`url` 换成服务自己的地址，`expected-status` 按服务的实际回应写（Netflix 对 HEAD 回 405） | 只测 gstatic 分不出「连得上 gstatic、连不上服务」的节点：12-08 实测香港、新加坡、英国节点连 gstatic 正常却连不上 Netflix / Disney+，美国洛杉矶两个节点连 Spotify 被切断或超时；`🇺🇲 美国直连` 的 7 个节点里 6 个连 gstatic 被切断，只测 gstatic 时只剩美国05。桌面端同一个 mihomo 版本上逐轮验证过，见 `build-clash.py` 的 `SERVICE_CHECKS`。Stash 的分组选项没有 `expected-status`（见 `check-config.py` 的 `STASH_GROUP_KEYS`），Shadowrocket 没有可核对的文档，两份都暂不跟进 |
 | 测速时限 | 订阅的 `health-check` 写 `timeout: 10000`、`lazy: true`、`expected-status: 204` | Netflix / Disney+ 经日本节点握手，十次约有一次超过 4.5 秒，5 秒时限下节点被反复判死、组内来回切换。组用 `include-all` 时组上的 `timeout` 不生效（mihomo 只把组的 url、期望状态、filter 注册进订阅的测速），只能写在订阅上 |
 | 嗅探 | `sniffer.skip-dst-address` 跳过私网与保留网段 | 纯 IP 访问内网设备（`192.168.x.x` 等）直接跳过嗅探读缓冲，避免服务端先发包协议白等超时 |
-| DNS | 只用 IP 直连的国内 DoH（`223.5.5.5` / `1.12.12.12`），没有 AdGuard 与 `nameserver-policy` | fake-ip 加全量 `no-resolve` 之下只有直连域名才本地解析；IP 直连免去冷启动明文 UDP 53 解析 DoH 主机名本身（与 Shadowrocket 对齐） |
+| DNS | 只用 IP 直连的国内 DoH（`223.5.5.5` / `1.12.12.12`），启用 `cache-algorithm: arc`，没有 AdGuard 与 `nameserver-policy` | fake-ip 加全量 `no-resolve` 之下只有直连域名才本地解析；IP 直连免去冷启动明文 UDP 53 解析 DoH 主机名本身（与 Shadowrocket 对齐）；iPhone / iPad / Apple TV 默认每解析器仅缓存 1024 条，`arc` 可防突发一次性域名冲刷高频直连缓存 |
 | 日志 | `log-level: warning` | clash.md「配置最佳实践」。`/logs?level=info` 订阅按请求里的级别过滤，不受影响（mihomo 上游的行为） |
 
 **模块（URL 重写去广告、iRingo）**：Clash for Apple 能直接导入 Shadowrocket / Surge 模块，
-重写、脚本、MITM 都生效。在配置库 ›「模块」粘贴链接，再按提示安装并信任「Clash 模块证书」：
+重写、脚本、MITM 都生效。在配置库 ›「模块」粘贴链接（或用 `hako://install-module?url=<URL编码后的模块链接>`
+一键打开安装），再按提示安装并信任「Clash 模块证书」：
 
 ```
 https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/module/adblock-rewrite.sgmodule
@@ -879,16 +888,17 @@ stun-response-ipv6 = ::1
 验证。若出现启动慢或内存告警，从 `tools/sources.txt` 移除 anti-AD 一行后重跑同步即可。
 Clash 那份的 domain / ipcidr 规则集已改用 MRS，正是为了这一点（见「Clash for Apple / Clash Verge」）。
 
-`clash.yaml` 里按 clash.md 文档与 mihomo 1.19.33 源码改的几处，同样没有在设备上验证：
+`clash.yaml` 里按 clash.md 文档与 mihomo 1.19.35 源码改的几处，同样没有在设备上验证：
 
 - **IPv6**：`ipv6: true` 之后隧道才接管 IPv6。验证：蜂窝网络下连上 Clash，Safari 打开
   `https://[2606:4700:4700::1111]/cdn-cgi/trace`，`ip=` 不应是你的真实 IPv6（改之前会是）。
   若直连或节点连接因此出问题，把顶层 `ipv6` 改回 `false`（代价是回到「IPv6 连接绕过 Clash」）。
 - **QUIC 子规则**：被拒绝的 UDP/443 靠客户端自己超时后回落 TCP，回落要多久取决于 App。
   若某个走代理的 App 首次加载明显变慢，这里最可疑。
-- **`IP-ASN`**：内嵌的 classical 规则里有 9 条（ai / telegram / meta / china）。clash.md 写明
-  ASN 库不会由隧道自动下载，到 App 的「资源」页确认它已备好，否则这 9 条不生效
-  （Telegram 的 IP 段另有 `telegram-ipcidr` 接着，影响有限）。
+- **`IP-ASN`**：内嵌的 classical 规则里有 7 条（telegram 5 / meta 1 / china 1；`ai` 的 2 条已在
+  `exclude.txt` 剔除）。按 clash.md「通用配置」，iPhone、iPad 与 Mac 在 `geo-auto-update: true` 下
+  会从 `geox-url.asn` 自动更新，仅 Apple TV 固定用 App 自带资源；首次启动尚未更新完时可在 App
+  的「资源」页确认 ASN 库已就绪，否则这 7 条暂不生效（Telegram 的 IP 段另有 `telegram-ipcidr` 接着，影响有限）。
 - **`GEOSITE,CN`**：依赖 App 备好的 GeoSite 数据。它只接「本来会落到兜底」的域名，
   误判时在 `default.conf` 里它之前的任意位置加一条显式规则即可压过。
 - **订阅 `proxy: DIRECT`**：订阅域名在当前网络直连不通时订阅更新会失败，改成另一家订阅的

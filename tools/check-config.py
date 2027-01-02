@@ -129,6 +129,8 @@ MUST_ROUTE = {
     # APNs 单独成组、默认直连：随 🍎 苹果服务 走代理时，自动测速组一换节点长连接就断
     '1-courier.push.apple.com': '🔔 苹果推送',
     'init-p01st.push.apple.com': '🔔 苹果推送',
+    # 六大行覆盖：icbc.com 曾漏收，Shadowrocket / Stash 上会掉入 FINAL 走代理
+    'www.icbc.com': '🇨🇳 国内服务',
 }
 
 # fake-ip-filter 里的通配条目无法直接映射到域名，拿这组常见真实主机去撞。
@@ -670,9 +672,12 @@ def check_rewrite_mitm(cfg):
 
 
 # fake-ip-filter 里允许出现的策略。其余一律视为「走代理」。
+# 🔔 苹果推送 与 🎯 全球直连 / 🇨🇳 国内服务 同为默认 DIRECT 的 select 组，
+# +.push.apple.com 进表以避免开关或重连 VPN 时 apsd 的 198.18.x.x 假 IP 长连接失效。
 FAKEIP_OK_POLICIES = {'DIRECT', '🎯 全球直连',
                       '🇨🇳 国内服务',
                       '🌏 国内媒体',
+                      '🔔 苹果推送',
                       '🛑 广告拦截',
                       '🍃 应用净化'}
 
@@ -928,6 +933,9 @@ def check_clash():
     skip_dst = (d.get('sniffer') or {}).get('skip-dst-address')
     if skip_dst != list(bc.SNIFFER_SKIP_DST):
         fail('clash.yaml 的 sniffer.skip-dst-address 与 build-clash.py 的 SNIFFER_SKIP_DST 不一致')
+    if (d.get('dns') or {}).get('cache-algorithm') != 'arc':
+        fail('clash.yaml 的 dns.cache-algorithm 应为 arc（适配 iOS / tvOS 每解析器 1024 条缓存上限），实际是 %s'
+             % (d.get('dns') or {}).get('cache-algorithm'))
 
     groups = d.get('proxy-groups') or []
     names = [g.get('name') for g in groups]
@@ -1064,6 +1072,9 @@ def check_clash_proxy_providers(d, bc):
     """
     want = '(?i)(' + bc.bs.PSEUDO_WORDS + ')'
     for name, prov in sorted((d.get('proxy-providers') or {}).items()):
+        if prov.get('interval') != bc.PROVIDER_INTERVAL:
+            fail('clash.yaml 的 proxy-provider %s 的 interval 是 %s，应为 %d（6 小时，见 build-clash.py 的 PROVIDER_INTERVAL）'
+                 % (name, prov.get('interval'), bc.PROVIDER_INTERVAL))
         if not prov.get('proxy'):
             fail('clash.yaml 的 proxy-provider %s 没写 proxy：订阅更新会按规则经它自己的'
                  '节点发出，节点全挂时无法更新' % name)

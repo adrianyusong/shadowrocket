@@ -15,6 +15,10 @@
 #      粘贴你的 Clash 格式订阅地址并保存（不受配置大小限制）
 #   3. 只有要启用多机场（取消 airport-b / cf 注释）时，才需用「编辑源码」
 #      或先在电脑上改好再导入
+#   ※ 若把填好订阅的本文件放进私有仓库再按 URL 订阅：Clash for Apple 对 URL 配置
+#     默认套用内置「默认规则」（rules=default），会丢弃本文件的 dns、策略组与规则——
+#     须在配置详情把「规则方案」改为「原始配置」（Apple TV 为「规则 › 配置自带规则」），
+#     或用 hako://install-config?rules=original&url=<URL编码后的地址> 导入。
 # Clash Verge 直接改本地文件即可。
 #
 # 订阅地址等同凭据：本地改过的文件存成 *.local.yaml（已在 .gitignore 排除），别提交。
@@ -54,11 +58,12 @@ keep-alive-interval: 30
 # （全程 HTTPS，密钥与证书由 App 生成），再用 tools/tail-clash.py 连，
 # 页面上显示的证书指纹填进 --fingerprint。
 
-# 以下地理库设置只对 Clash Verge 等桌面 mihomo 客户端生效。Clash for Apple 的
-# 地理库由 App 统一准备（iOS / tvOS 用预编译资源），这几项在那里不起作用。
+# 地理库自动更新（clash.md「通用配置」）：iPhone、iPad 与 Mac（以及 Clash Verge 等桌面
+# mihomo 客户端）在 geo-auto-update: true 下均按 geo-update-interval 从 geox-url 自动更新
+# （含 ASN 库）；只有 Apple TV（tvOS）不支持这几项，固定使用 App 自带资源。
 # 规则里用到地理库的有三处：GEOIP,CN、GEOSITE,CN，以及 classical 集里的 IP-ASN
-# （telegram / meta / china 共 7 条）。ASN 库在 Clash for Apple 上不会由隧道
-# 自动下载——到 App 的「资源」页确认它已备好，否则那几条 IP-ASN 不生效。
+# （telegram / meta / china 共 7 条）。首次启动尚未完成更新时，可在 App 的「资源」页
+# 确认 ASN 库已就绪，否则那几条 IP-ASN 暂不生效。
 #
 # GeoIP 数据库默认从 GitHub raw 拉，17 MB 直连几乎必定超时，
 # 表现是 [GEO] can.t download GeoIP database file: context deadline exceeded，
@@ -115,6 +120,9 @@ dns:
   enable: true
   # 不给 App 返回 IPv6 地址（AAAA）。顶层 ipv6 为 true 只是让隧道接管 IPv6，见上。
   ipv6: false
+  # iPhone / iPad / Apple TV 默认每解析器仅缓存 1024 条（macOS 为 4096）；arc 兼顾频率与近期度，
+  # 防突发一次性域名冲刷高频直连缓存，且同样保留过期缓存回退（GetWithExpire）。
+  cache-algorithm: arc
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
@@ -191,6 +199,16 @@ dns:
     - "musicapi.taihe.com"
   # B 站 PCDN 要真实 IP 做点对点回源
     - "+.mcdn.bilivideo.cn"
+  # APNs 推送长连接：默认直连，拿真实 IP 可避免开关或重连 VPN 时旧 198.18.x.x 套接字失效
+    - "+.push.apple.com"
+  # 国内银行：Stash / Clash 没有 skip-proxy，安全 SDK 拿到 198.18.x.x 假 IP 易判风险/代理环境
+    - "+.ccb.com"
+    - "+.abchina.com.cn"
+    - "+.psbc.com"
+    - "+.icbc.com.cn"
+    - "+.icbc.com"
+    - "+.boc.cn"
+    - "+.cmbchina.com"
   default-nameserver: [223.5.5.5, 119.29.29.29]
   # fake-ip 加全部 IP 规则带 no-resolve 之下，只有走直连的域名才会真的在本地解析，
   # 所以只放国内 DoH。改用 IP 直连地址（与 default.conf 对齐），免去冷启动时先用
@@ -205,6 +223,8 @@ dns:
 
 proxy-providers:
   # 机场订阅共用的几项（取消 airport-b / cf 的注释时同样带上）：
+  #   interval              订阅更新间隔 21600 秒（6 小时，按 clash.md「配置最佳实践」设置），
+  #                         减少 iOS 后台唤醒与机场订阅接口限流。
   #   proxy: DIRECT         订阅更新不经节点。不写时请求按规则走，落到 🐟 漏网之鱼 → 🚀，
   #                         等于用这家机场的节点去更新这家机场的订阅：节点全挂（换 IP、
   #                         到期续费后）就再也更新不了。clash.md 也提醒别依赖集合自身。
@@ -224,7 +244,7 @@ proxy-providers:
     # ↓↓↓ 换成你的订阅地址（必须是 Clash / mihomo 格式）↓↓↓
     url: "https://请替换.example/subscribe?flag=clash"
     path: ./providers/airport.yaml
-    interval: 3600
+    interval: 21600
     proxy: DIRECT
     exclude-filter: "(?i)(剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website)"
     override:
@@ -242,7 +262,7 @@ proxy-providers:
   #   type: http
   #   url: "https://第二家机场的订阅地址?flag=clash"
   #   path: ./providers/airport-b.yaml
-  #   interval: 3600
+  #   interval: 21600
   #   proxy: DIRECT
   #   exclude-filter: "(?i)(剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website)"
   #   override:
@@ -266,7 +286,7 @@ proxy-providers:
   #   type: http
   #   url: "https://你的部署域名/你的订阅路径"
   #   path: ./providers/cf.yaml
-  #   interval: 3600
+  #   interval: 21600
   #   proxy: "🚀 节点选择"
   #   exclude-filter: "(?i)(剩余|剩餘|流量|到期|过期|過期|重置|套餐|官网|官網|订阅|訂閱|续费|續費|客户端|客戶端|🇦🇶|Expire|Traffic|Reset|网站|網站|客服|邀请|邀請|群组|群組|Website)"
   #   override:
@@ -720,9 +740,9 @@ proxy-groups:
 # 大中型 domain / ipcidr 用 MRS（mihomo 的预编译格式，tools/build-mrs.py 从 stash/ 转换）：
 # iOS 的 Network Extension 只有约 50 MiB 可用，大型 text 规则集在设备上解析建表
 # 可能把它挤爆。
-# classical（没有 MRS，内嵌时剔掉 mihomo 不认的 USER-AGENT）、局域网 direct 与
-# <= 50 条的微型 domain / ipcidr 集直接内嵌（type: inline）：启动与每天更新时少发
-# 几十个远程请求，冷启动或节点全挂时局域网直连与小集也不会静默失效。
+# classical（没有 MRS，内嵌时剔掉 mihomo 不认的 USER-AGENT）、局域网 direct、手写国内核心
+# 域名表 ChinaDomains 与 <= 50 条的微型 domain / ipcidr 集直接内嵌（type: inline）：启动与每天
+# 更新时少发几十个远程请求，冷启动、节点全挂或 tvOS 清缓存时局域网与国内主流直连也不会失效。
 rule-providers:
   direct-domain:
     type: inline
@@ -1945,13 +1965,150 @@ rule-providers:
       - "DOMAIN-KEYWORD,taobao"
       - "DOMAIN-KEYWORD,hnagroup"
   ChinaDomains-domain:
-    type: http
+    type: inline
     behavior: domain
-    format: mrs
-    url: https://raw.githubusercontent.com/adrianyusong/shadowrocket/main/mrs/ChinaDomains-domain.mrs
-    path: ./ruleset/ChinaDomains-domain.mrs
-    interval: 86400
-    proxy: 🚀 节点选择
+    payload:
+      - "+.qq.com"
+      - "+.qcloud.com"
+      - "+.tencent.com"
+      - "+.tencent-cloud.net"
+      - "+.weixin.com"
+      - "+.weixinbridge.com"
+      - "+.wechat.com"
+      - "+.gtimg.com"
+      - "+.idqqimg.com"
+      - "+.myqcloud.com"
+      - "+.taobao.com"
+      - "+.tmall.com"
+      - "+.alipay.com"
+      - "+.alipayobjects.com"
+      - "+.aliyun.com"
+      - "+.aliyuncs.com"
+      - "+.alicdn.com"
+      - "+.alibaba.com"
+      - "+.alibabachengdun.com"
+      - "+.alibabausercontent.com"
+      - "+.ele.me"
+      - "+.eleme.cn"
+      - "+.amap.com"
+      - "+.autonavi.com"
+      - "+.dingtalk.com"
+      - "+.youku.com"
+      - "+.uc.cn"
+      - "+.1688.com"
+      - "+.xiami.com"
+      - "+.pinduoduo.com"
+      - "+.pinduoduo.net"
+      - "+.yangkeduo.com"
+      - "+.pddpic.com"
+      - "+.jd.com"
+      - "+.jd.hk"
+      - "+.360buyimg.com"
+      - "+.jcloudcs.com"
+      - "+.baidu.com"
+      - "+.bdstatic.com"
+      - "+.bdimg.com"
+      - "+.baidubce.com"
+      - "+.douyin.com"
+      - "+.douyinpic.com"
+      - "+.douyinstatic.com"
+      - "+.bytedance.com"
+      - "+.bytecdn.cn"
+      - "+.byteimg.com"
+      - "+.feishu.cn"
+      - "+.toutiao.com"
+      - "+.snssdk.com"
+      - "+.163.com"
+      - "+.126.net"
+      - "+.netease.com"
+      - "+.ydstatic.com"
+      - "+.youdao.com"
+      - "+.bilibili.com"
+      - "+.bilivideo.com"
+      - "+.bilivideo.cn"
+      - "+.hdslb.com"
+      - "+.iqiyi.com"
+      - "+.qiyipic.com"
+      - "+.mgtv.com"
+      - "+.ximalaya.com"
+      - "+.kuaishou.com"
+      - "+.kuaishouzt.com"
+      - "+.acfun.cn"
+      - "+.zhihu.com"
+      - "+.zhimg.com"
+      - "+.weibo.com"
+      - "+.weibocdn.com"
+      - "+.sinaimg.cn"
+      - "+.sina.com.cn"
+      - "+.xiaohongshu.com"
+      - "+.xhscdn.com"
+      - "+.douban.com"
+      - "+.doubanio.com"
+      - "+.sohu.com"
+      - "+.sohucs.com"
+      - "+.meituan.com"
+      - "+.meituan.net"
+      - "+.dianping.com"
+      - "+.didiglobal.com"
+      - "+.xiaojukeji.com"
+      - "+.ctrip.com"
+      - "+.trip.com"
+      - "+.12306.cn"
+      - "+.unionpay.com"
+      - "+.95516.com"
+      - "+.mi.com"
+      - "+.xiaomi.com"
+      - "+.miui.com"
+      - "+.huawei.com"
+      - "+.hicloud.com"
+      - "+.vivo.com.cn"
+      - "+.oppomobile.com"
+      - "+.deepseek.com"
+      - "+.moonshot.cn"
+      - "+.zhipuai.cn"
+      - "+.bigmodel.cn"
+      - "+.dashscope.aliyuncs.com"
+      - "+.qidian.com"
+      - "+.yuque.com"
+      - "+.gitee.com"
+      - "+.csdn.net"
+      - "+.cnblogs.com"
+      - "+.coolapk.com"
+      - "+.smzdm.com"
+      - "+.wps.cn"
+      - "+.ccb.com"
+      - "+.abchina.com.cn"
+      - "+.psbc.com"
+      - "+.icbc.com.cn"
+      - "+.icbc.com"
+      - "+.boc.cn"
+      - "+.cmbchina.com"
+      - "+.dewu.com"
+      - "+.poizon.com"
+      - "+.dewucdn.com"
+      - "+.vipshop.com"
+      - "+.ke.com"
+      - "+.zto.com"
+      - "+.chinaums.com"
+      - "+.kimi.com"
+      - "+.doubao.com"
+      - "+.kwimgs.com"
+      - "+.larkoffice.com"
+      - "+.xhslink.com"
+      - "+.keep.com"
+      - "+.vivo.com"
+      - "+.kwaicdn.com"
+      - "+.volccdn.com"
+      - "+.volcvideo.com"
+      - "+.byteacctimg.com"
+      - "+.alikunlun.net"
+      - "+.youkuimg.com"
+      - "+.lakala.com"
+      - "+.tdatamaster.com"
+      - "+.dayugslb.com"
+      - "+.tongcheng.com"
+      - "+.tencentmeeting.com"
+      - "+.cn"
   proxy-domain:
     type: http
     behavior: domain
