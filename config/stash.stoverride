@@ -24,8 +24,8 @@ dns: #!replace
   fake-ip-range: 198.18.0.1/16
   # 收录原则：只放【走直连 + 需要真实 IP】的域名。
   # 走代理的域名不放——对它们 fake-ip 恰恰是优点（免本地解析、免污染）。
-  # 需要真实 IP 的三类：局域网/内网发现、NTP 校时、
-  # 以及靠出口 IP 判定版权区域的国内音乐服务。
+  # 需要真实 IP 的几类：局域网/内网发现、NTP 校时、靠出口 IP 判定版权区域的
+  # 国内音乐服务、默认直连的 APNs 推送长连接，以及易做代理环境检测的国内银行。
   # 常见配置里的 battle.net / srv.nintendo.net / pvp.net 一类不收：
   # 本配置把游戏平台整体送去代理，对代理域名 fake-ip 才是正解，
   # 放进来只会白白多一次本地解析并泄漏域名。check-config.py 会拦。
@@ -107,6 +107,16 @@ dns: #!replace
     - "musicapi.taihe.com"
   # B 站 PCDN 要真实 IP 做点对点回源
     - "+.mcdn.bilivideo.cn"
+  # APNs 推送长连接：默认直连，拿真实 IP 可避免开关或重连 VPN 时旧 198.18.x.x 套接字失效
+    - "+.push.apple.com"
+  # 国内银行：Stash / Clash 没有 skip-proxy，安全 SDK 拿到 198.18.x.x 假 IP 易判风险/代理环境
+    - "+.ccb.com"
+    - "+.abchina.com.cn"
+    - "+.psbc.com"
+    - "+.icbc.com.cn"
+    - "+.icbc.com"
+    - "+.boc.cn"
+    - "+.cmbchina.com"
   default-nameserver:
     - 223.5.5.5
     - 119.29.29.29

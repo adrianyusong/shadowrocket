@@ -45,8 +45,9 @@ TEST_URL = bs.TEST_URL
 # TEST_URL 是 generate_204，正常出口必定回 204。
 EXPECTED_STATUS = '204'
 
-# 局域网与保留网段绝不能依赖远程代理拉取（冷启动、节点全挂或 tvOS 清缓存时会掉进兜底走代理）。
-ALWAYS_INLINE_SLUGS = ('direct',)
+# 局域网与保留网段（direct），以及手写维护、不随每周上游同步变动的国内核心域名表（ChinaDomains）
+# 绝不依赖远程代理拉取（冷启动、节点全挂或 tvOS 清缓存时仍能零依赖直连）。
+ALWAYS_INLINE_SLUGS = ('direct', 'ChinaDomains')
 # 条数不超过此阈值的微型 domain / ipcidr 集直接内嵌（type: inline），省去为几条规则各开一个远程请求。
 INLINE_MAX_RULES = 50
 
@@ -148,6 +149,8 @@ SERVICE_CHECKS = [
 # url / expected-status / filter 注册进订阅的测速（addTestUrlToProviders），
 # 组上的 timeout、lazy 不生效。
 HC_TIMEOUT = 10000
+# 订阅定时更新间隔（秒）：按 clash.md「配置最佳实践」取 21600（6 小时），减少 iOS 后台唤醒与机场接口限流。
+PROVIDER_INTERVAL = 21600
 
 # ---- Clash 独有的规则 ----
 # QUIC 屏蔽。Shadowrocket 用 [General] 的 block-quic = all-proxy 只挡走代理的 UDP/443；
@@ -199,8 +202,8 @@ def classical_payload(slug):
 def should_inline(slug, kind):
     """是否将规则集直接内嵌进 clash.yaml（type: inline）。
 
-    classical 没有 MRS；局域网 direct 绝不依赖远程拉取；微型集（<= INLINE_MAX_RULES）
-    直接内嵌，避免为几条规则各开一个远程请求。
+    classical 没有 MRS；局域网 direct 与手写维护的国内核心域名表 ChinaDomains
+    绝不依赖远程拉取；微型集（<= INLINE_MAX_RULES）直接内嵌，避免为几条规则各开一个远程请求。
     """
     return (kind == 'classical'
             or slug in ALWAYS_INLINE_SLUGS
@@ -316,6 +319,10 @@ def main():
     A('#      粘贴你的 Clash 格式订阅地址并保存（不受配置大小限制）')
     A('#   3. 只有要启用多机场（取消 airport-b / cf 注释）时，才需用「编辑源码」')
     A('#      或先在电脑上改好再导入')
+    A('#   ※ 若把填好订阅的本文件放进私有仓库再按 URL 订阅：Clash for Apple 对 URL 配置')
+    A('#     默认套用内置「默认规则」（rules=default），会丢弃本文件的 dns、策略组与规则——')
+    A('#     须在配置详情把「规则方案」改为「原始配置」（Apple TV 为「规则 › 配置自带规则」），')
+    A('#     或用 hako://install-config?rules=original&url=<URL编码后的地址> 导入。')
     A('# Clash Verge 直接改本地文件即可。')
     A('#')
     A('# 订阅地址等同凭据：本地改过的文件存成 *.local.yaml（已在 .gitignore 排除），别提交。')
@@ -364,11 +371,12 @@ def main():
     A('# （全程 HTTPS，密钥与证书由 App 生成），再用 tools/tail-clash.py 连，')
     A('# 页面上显示的证书指纹填进 --fingerprint。')
     A('')
-    A('# 以下地理库设置只对 Clash Verge 等桌面 mihomo 客户端生效。Clash for Apple 的')
-    A('# 地理库由 App 统一准备（iOS / tvOS 用预编译资源），这几项在那里不起作用。')
+    A('# 地理库自动更新（clash.md「通用配置」）：iPhone、iPad 与 Mac（以及 Clash Verge 等桌面')
+    A('# mihomo 客户端）在 geo-auto-update: true 下均按 geo-update-interval 从 geox-url 自动更新')
+    A('# （含 ASN 库）；只有 Apple TV（tvOS）不支持这几项，固定使用 App 自带资源。')
     A('# 规则里用到地理库的有三处：GEOIP,CN、GEOSITE,CN，以及 classical 集里的 IP-ASN')
-    A('# （telegram / meta / china 共 7 条）。ASN 库在 Clash for Apple 上不会由隧道')
-    A('# 自动下载——到 App 的「资源」页确认它已备好，否则那几条 IP-ASN 不生效。')
+    A('# （telegram / meta / china 共 7 条）。首次启动尚未完成更新时，可在 App 的「资源」页')
+    A('# 确认 ASN 库已就绪，否则那几条 IP-ASN 暂不生效。')
     A('#')
     A('# GeoIP 数据库默认从 GitHub raw 拉，17 MB 直连几乎必定超时，')
     A('# 表现是 [GEO] can.t download GeoIP database file: context deadline exceeded，')
@@ -429,6 +437,9 @@ def main():
     A('  enable: true')
     A('  # 不给 App 返回 IPv6 地址（AAAA）。顶层 ipv6 为 true 只是让隧道接管 IPv6，见上。')
     A('  ipv6: false')
+    A('  # iPhone / iPad / Apple TV 默认每解析器仅缓存 1024 条（macOS 为 4096）；arc 兼顾频率与近期度，')
+    A('  # 防突发一次性域名冲刷高频直连缓存，且同样保留过期缓存回退（GetWithExpire）。')
+    A('  cache-algorithm: arc')
     A('  enhanced-mode: fake-ip')
     A('  fake-ip-range: 198.18.0.1/16')
     A('  fake-ip-filter:')
@@ -463,6 +474,8 @@ def main():
     provider_exclude = q('(?i)(' + bs.PSEUDO_WORDS + ')')
     A('proxy-providers:')
     A('  # 机场订阅共用的几项（取消 airport-b / cf 的注释时同样带上）：')
+    A('  #   interval              订阅更新间隔 %d 秒（6 小时，按 clash.md「配置最佳实践」设置），' % PROVIDER_INTERVAL)
+    A('  #                         减少 iOS 后台唤醒与机场订阅接口限流。')
     A('  #   proxy: DIRECT         订阅更新不经节点。不写时请求按规则走，落到 🐟 漏网之鱼 → 🚀，')
     A('  #                         等于用这家机场的节点去更新这家机场的订阅：节点全挂（换 IP、')
     A('  #                         到期续费后）就再也更新不了。clash.md 也提醒别依赖集合自身。')
@@ -482,7 +495,7 @@ def main():
     A('    # ↓↓↓ 换成你的订阅地址（必须是 Clash / mihomo 格式）↓↓↓')
     A('    url: "https://请替换.example/subscribe?flag=clash"')
     A('    path: ./providers/airport.yaml')
-    A('    interval: 3600')
+    A('    interval: %d' % PROVIDER_INTERVAL)
     A('    proxy: DIRECT')
     A('    exclude-filter: %s' % provider_exclude)
     A('    override:')
@@ -500,7 +513,7 @@ def main():
     A('  #   type: http')
     A('  #   url: "https://第二家机场的订阅地址?flag=clash"')
     A('  #   path: ./providers/airport-b.yaml')
-    A('  #   interval: 3600')
+    A('  #   interval: %d' % PROVIDER_INTERVAL)
     A('  #   proxy: DIRECT')
     A('  #   exclude-filter: %s' % provider_exclude)
     A('  #   override:')
@@ -524,7 +537,7 @@ def main():
     A('  #   type: http')
     A('  #   url: "https://你的部署域名/你的订阅路径"')
     A('  #   path: ./providers/cf.yaml')
-    A('  #   interval: 3600')
+    A('  #   interval: %d' % PROVIDER_INTERVAL)
     A('  #   proxy: "🚀 节点选择"')
     A('  #   exclude-filter: %s' % provider_exclude)
     A('  #   override:')
@@ -647,9 +660,9 @@ def main():
     A('# 大中型 domain / ipcidr 用 MRS（mihomo 的预编译格式，tools/build-mrs.py 从 stash/ 转换）：')
     A('# iOS 的 Network Extension 只有约 50 MiB 可用，大型 text 规则集在设备上解析建表')
     A('# 可能把它挤爆。')
-    A('# classical（没有 MRS，内嵌时剔掉 mihomo 不认的 USER-AGENT）、局域网 direct 与')
-    A('# <= %d 条的微型 domain / ipcidr 集直接内嵌（type: inline）：启动与每天更新时少发' % INLINE_MAX_RULES)
-    A('# 几十个远程请求，冷启动或节点全挂时局域网直连与小集也不会静默失效。')
+    A('# classical（没有 MRS，内嵌时剔掉 mihomo 不认的 USER-AGENT）、局域网 direct、手写国内核心')
+    A('# 域名表 ChinaDomains 与 <= %d 条的微型 domain / ipcidr 集直接内嵌（type: inline）：启动与每天' % INLINE_MAX_RULES)
+    A('# 更新时少发几十个远程请求，冷启动、节点全挂或 tvOS 清缓存时局域网与国内主流直连也不会失效。')
     A('rule-providers:')
     kinds = clash_kinds()
     nprov = nmrs = ninline = npayload = 0

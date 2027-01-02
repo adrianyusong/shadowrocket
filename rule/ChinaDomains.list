@@ -150,9 +150,12 @@ DOMAIN-SUFFIX,coolapk.com
 DOMAIN-SUFFIX,smzdm.com
 DOMAIN-SUFFIX,wps.cn
 DOMAIN-SUFFIX,ccb.com
+DOMAIN-SUFFIX,abchina.com.cn
+DOMAIN-SUFFIX,psbc.com
 DOMAIN-SUFFIX,icbc.com.cn
-DOMAIN-SUFFIX,cmbchina.com
+DOMAIN-SUFFIX,icbc.com
 DOMAIN-SUFFIX,boc.cn
+DOMAIN-SUFFIX,cmbchina.com
 
 # ---- 2026-09-24 补：之前靠「提前解析 + IP 兜底」才走直连的国内服务 ----
 # 规则集的 IP 规则补齐 no-resolve 后不再替域名做解析，这批域名会落到 FINAL。

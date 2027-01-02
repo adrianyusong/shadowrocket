@@ -1,5 +1,5 @@
 # 由 tools/build-stash.py 从 rule/ChinaDomains.list 生成，请勿手改。
-# behavior: domain   条数: 138
+# behavior: domain   条数: 141
 +.qq.com
 +.qcloud.com
 +.tencent.com
@@ -109,9 +109,12 @@
 +.smzdm.com
 +.wps.cn
 +.ccb.com
++.abchina.com.cn
++.psbc.com
 +.icbc.com.cn
-+.cmbchina.com
++.icbc.com
 +.boc.cn
++.cmbchina.com
 +.dewu.com
 +.poizon.com
 +.dewucdn.com
