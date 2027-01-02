@@ -945,21 +945,29 @@ def check_clash():
     nameset = set(names)
     builtin = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'}
 
+    used_groups = set()
     for g in groups:
+        own = g.get('name')
         for pr in g.get('proxies') or []:
             if pr not in nameset and pr not in builtin:
-                fail('clash.yaml 分组 %s 引用了不存在的策略 %s' % (g.get('name'), pr))
+                fail('clash.yaml 分组 %s 引用了不存在的策略 %s' % (own, pr))
+            elif pr != own:
+                used_groups.add(pr)
 
     rp = d.get('rule-providers') or {}
     providers = set(rp)
-    root = os.path.dirname(os.path.dirname(CONFIG))
+    used_providers = set()
+    tun = d.get('tun') or {}
+    for k in ('route-address-set', 'route-exclude-address-set'):
+        for rset in tun.get(k) or []:
+            used_providers.add(rset)
     for pname, prov in sorted(rp.items()):
-        if not os.path.exists(os.path.join(root, 'stash', pname + '.txt')):
+        if not os.path.exists(os.path.join(ROOT, 'stash', pname + '.txt')):
             fail('clash.yaml 的 rule-provider %s 没有对应的 stash/%s.txt'
                  % (pname, pname))
         # iOS 的 Network Extension 只有约 50 MiB 可用（clash.md 的配置最佳实践），大型
         # text 规则集在设备上解析建表可能把它挤爆。大中型 domain / ipcidr 走 MRS；
-        # classical（MRS 不支持）、局域网 direct 与微型集（<= INLINE_MAX_RULES）一律内嵌。
+        # classical（MRS 不支持）、局域网 direct、ChinaDomains 与微型集（<= INLINE_MAX_RULES）一律内嵌。
         behavior, fmt = prov.get('behavior'), prov.get('format')
         slug = pname[:-len('-' + behavior)] if behavior and pname.endswith('-' + behavior) else None
         if slug and bc.should_inline(slug, behavior):
@@ -984,7 +992,7 @@ def check_clash():
                 if behavior not in ('domain', 'ipcidr'):
                     fail('clash.yaml 的 rule-provider %s 用 MRS，但 behavior 是 %s——'
                          'MRS 只支持 domain / ipcidr' % (pname, behavior))
-                if not os.path.exists(os.path.join(root, 'mrs', pname + '.mrs')):
+                if not os.path.exists(os.path.join(ROOT, 'mrs', pname + '.mrs')):
                     fail('clash.yaml 的 rule-provider %s 没有对应的 mrs/%s.mrs'
                          '（先跑 tools/build-mrs.py）' % (pname, pname))
                 if not str(prov.get('url') or '').endswith('/mrs/%s.mrs' % pname):
@@ -992,24 +1000,37 @@ def check_clash():
                          % (pname, pname))
 
     subs = d.get('sub-rules') or {}
+    used_subs = set()
 
     def check_rule(r, where):
-        parts = [x.strip() for x in str(r).split(',')]
+        s = str(r)
+        parts = [x.strip() for x in s.split(',')]
+        for rset in re.findall(r'\bRULE-SET,([^,)\s]+)', s):
+            if rset not in providers:
+                fail('clash.yaml %s引用了未定义的 rule-provider: %s' % (where, rset))
+            else:
+                used_providers.add(rset)
         if parts[0] == 'SUB-RULE':
             # 形如 SUB-RULE,(条件),子规则名：目标是子规则，不是策略
             if parts[-1] not in subs:
                 fail('clash.yaml %s引用了不存在的子规则: %s' % (where, parts[-1]))
+            else:
+                used_subs.add(parts[-1])
             return
-        if parts[0] == 'RULE-SET' and parts[1] not in providers:
-            fail('clash.yaml %s引用了未定义的 rule-provider: %s' % (where, parts[1]))
-        if parts[0] == 'MATCH':
-            tgt = parts[1]
-        elif parts[0] in ('AND', 'OR', 'NOT'):
-            tgt = parts[-1]             # 逻辑规则的条件里有逗号，策略在最后
+        clean = list(parts)
+        while len(clean) > 2 and clean[-1] in MODIFIERS:
+            clean.pop()
+        if clean[0] == 'MATCH':
+            tgt = clean[1]
+        elif clean[0] in ('AND', 'OR', 'NOT'):
+            tgt = clean[-1]             # 逻辑规则的条件里有逗号，策略在最后
         else:
-            tgt = parts[2] if len(parts) > 2 else None
-        if tgt and tgt not in nameset and tgt not in builtin:
-            fail('clash.yaml %s指向了不存在的策略: %s' % (where, tgt))
+            tgt = clean[2] if len(clean) > 2 else None
+        if tgt:
+            if tgt not in nameset and tgt not in builtin:
+                fail('clash.yaml %s指向了不存在的策略: %s' % (where, tgt))
+            else:
+                used_groups.add(tgt)
 
     for r in d.get('rules') or []:
         check_rule(r, '规则')
@@ -1018,6 +1039,14 @@ def check_clash():
             fail('clash.yaml 的子规则 %s 是空的' % sname)
         for r in srules or []:
             check_rule(r, '子规则 %s ' % sname)
+
+    for n in dict.fromkeys(names):
+        if n not in used_groups:
+            fail('clash.yaml 孤儿策略组，无任何引用: %s' % n)
+    for pname in sorted(providers - used_providers):
+        fail('clash.yaml 孤儿 rule-provider，无任何规则引用: %s' % pname)
+    for sname in sorted(set(subs) - used_subs):
+        fail('clash.yaml 孤儿 sub-rule，无任何 SUB-RULE 入口引用: %s' % sname)
 
     # exclude-type 必须用 AdapterType 名。小写的 ss / vless 之类会静默失效。
     #
@@ -1707,14 +1736,19 @@ def check_stash():
                 fail('Stash 分组 %s 引用未定义策略: %s' % (g.get('name'), pxy))
 
     used = set()
+    used_provs = set()
     for r in rules:
-        parts = [x.strip() for x in str(r).split(',')]
+        s = str(r)
+        parts = [x.strip() for x in s.split(',')]
         pol = parts[-2] if parts[-1] in MODIFIERS else parts[-1]
         used.add(pol)
         if pol not in names and pol not in CLASH_BUILTIN:
             fail('Stash 规则引用未定义策略: %s' % pol)
-        if parts[0] == 'RULE-SET' and parts[1] not in provs:
-            fail('Stash 规则引用不存在的规则集: %s' % parts[1])
+        for rset in re.findall(r'\bRULE-SET,([^,)\s]+)', s):
+            if rset not in provs:
+                fail('Stash 规则引用不存在的规则集: %s' % rset)
+            else:
+                used_provs.add(rset)
 
     # filter / exclude-type 只对 use 引入的 provider 或 include-all 之后的
     # 全体节点生效。两者都没有时组内无节点可筛，在 App 里表现为空组——
@@ -1736,9 +1770,13 @@ def check_stash():
                      "该选项会被静默忽略" % (g.get("name"), key))
 
     for n in names:
-        referenced = n in used or any(n in (g.get('proxies') or []) for g in groups)
+        referenced = n in used or any(
+            g.get('name') != n and n in (g.get('proxies') or []) for g in groups)
         if not referenced:
             fail('Stash 孤儿分组，无任何引用: %s' % n)
+
+    for pname in sorted(set(provs) - used_provs):
+        fail('Stash 孤儿 rule-provider，无任何规则引用: %s' % pname)
 
     # 规则集文件必须真实存在，否则 Stash 拉取时静默少一类规则
     for k, v in provs.items():

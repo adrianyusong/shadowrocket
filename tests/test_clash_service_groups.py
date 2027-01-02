@@ -177,3 +177,46 @@ def test_fake_ip_filter_includes_apns_and_banks(check_config, clash_doc):
     check_config.check_fakeip(cfg)
     check_config.check_realip_parity(cfg)
     assert check_config.FAILS == []
+
+
+def test_orphan_clash_group_fails(check_config, clash_doc, monkeypatch, tmp_path):
+    clash_doc['proxy-groups'].append({
+        'name': '🧪 孤儿测试组',
+        'type': 'select',
+        'proxies': ['DIRECT'],
+    })
+    fake_conf = tmp_path / 'default.conf'
+    fake_conf.write_text('', encoding='utf-8')
+    fake_clash = tmp_path / 'clash.yaml'
+    fake_clash.write_text(yaml.safe_dump(clash_doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
+    check_config.check_clash()
+    assert len(check_config.FAILS) == 1
+    assert '孤儿策略组' in check_config.FAILS[0] and '🧪 孤儿测试组' in check_config.FAILS[0]
+
+
+def test_orphan_clash_rule_provider_fails(check_config, clash_doc, monkeypatch, tmp_path):
+    clash_doc['rules'] = [r for r in clash_doc['rules'] if 'RULE-SET,youtube-domain,' not in str(r)]
+    clash_doc['sub-rules']['QUIC'] = [
+        r for r in clash_doc['sub-rules']['QUIC'] if 'RULE-SET,youtube-domain,' not in str(r)
+    ]
+    fake_conf = tmp_path / 'default.conf'
+    fake_conf.write_text('', encoding='utf-8')
+    fake_clash = tmp_path / 'clash.yaml'
+    fake_clash.write_text(yaml.safe_dump(clash_doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'CONFIG', str(fake_conf))
+    check_config.check_clash()
+    assert len(check_config.FAILS) == 1
+    assert '孤儿 rule-provider' in check_config.FAILS[0] and 'youtube-domain' in check_config.FAILS[0]
+
+
+def test_orphan_stash_rule_provider_fails(check_config, monkeypatch, tmp_path):
+    raw = io.open(os.path.join(ROOT, 'config', 'stash.stoverride'), encoding='utf-8').read()
+    doc = yaml.safe_load(raw.replace('#!replace', ''))
+    doc['rules'] = [r for r in doc['rules'] if 'RULE-SET,youtube-domain,' not in str(r)]
+    fake_stash = tmp_path / 'stash.stoverride'
+    fake_stash.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    monkeypatch.setattr(check_config, 'STASH_OVERRIDE', str(fake_stash))
+    check_config.check_stash()
+    assert len(check_config.FAILS) == 1
+    assert 'Stash 孤儿 rule-provider' in check_config.FAILS[0] and 'youtube-domain' in check_config.FAILS[0]
